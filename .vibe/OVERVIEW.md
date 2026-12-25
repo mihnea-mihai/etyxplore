@@ -57,6 +57,32 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
     the other 18 directional/component templates = `RELEVANT`
   - lateral variants outside the top 25 therefore remain `RARE`, not `IRRELEVANT`
   - live verified counts: 18 RELEVANT, 2 IRRELEVANT, 5 METADATA, 1,088 RARE = 1,113
+- **edges**: `id` BIGSERIAL PK | `source_line_no` INTEGER FK → entries(line_no) | `target_line_no` INTEGER FK → entries(line_no) | `template_name` TEXT FK → etymology_template_types(name) | `relation` TEXT | `role` TEXT | `match_type` TEXT | `raw_args` JSONB | `raw_target_lang` TEXT | `raw_target_word` TEXT | `created_at` TIMESTAMP
+  - **Direction: source = ascendant (referenced etymon/component), target = descendant**
+    (the entry carrying the template). Reversed from raw data because graph traversal
+    starts from descendants and walks up to ascendants.
+  - CHECK constraint `edges_no_self_loop` prevents source = target
+  - Indexes: `edges_source_idx`, `edges_target_idx`, `edges_template_idx`, `edges_source_target_idx`
+  - `match_type` records the resolution rule: `exact`, `reconstruction` (leading-* removed),
+    `diacritic_fold` (NFD combining-mark strip, flagged languages only),
+    `diacritic_fold_reconstruction`, plus `_ambiguous` suffix when multiple candidates remain
+  - `relation` = template name or `:keyword` from packed refs (e.g. `inh`, `bor`, `afeq`);
+    `role` = component role (`base`, `suffix`, `prefix`, `component`, `root`, `alternate`)
+  - `raw_args`/`raw_target_lang`/`raw_target_word` preserve provenance for audit
+  - Built by **`build_edges.py`** (~17 min): two-pass approach — Pass 1 collects unique
+    (lang_code, word) pairs + source line_nos from all RELEVANT templates; bulk-loads
+    matching entries + source POS into memory; Pass 2 streams templates via server-side
+    cursor on a read connection while a separate write connection does batched INSERTs
+  - Diacritic folding uses `languages.diacritic_stripping` flag (preloaded at build start);
+    fold tried only when exact + reconstruction all miss AND target lang is flagged
+  - Live counts (Dec 25): **6,663,991 edges** from 4,659,160 RELEVANT templates;
+    888,072 distinct sources, 2,155,529 distinct targets; edges table ~1.6 GB
+  - Match type breakdown: exact 3,719,096 / exact_ambiguous 2,092,369 /
+    reconstruction 365,106 / reconstruction_ambiguous 58,591 /
+    diacritic_fold 291,571 / diacritic_fold_ambiguous 136,190 /
+    diacritic_fold_reconstruction 855 / diacritic_fold_reconstruction_ambiguous 213
+  - Unresolved refs: 1,145,041 (down from 1,489,093 baseline before diacritic folding)
+  - Schema DDL in **`create_edges_table.py`**
 
 ## Verified ground truth (Dec 25 — file == DB, all query forms agree)
 
@@ -133,10 +159,15 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
-- Build etymology graph edges from `etymology_templates` joined to
-  `etymology_template_types`, processing only `RELEVANT` names and using `template_lookup.md`;
-  start with exact positional lookups, then add reviewed normalization and packed-parser rules
-- Scope decisions are in `.vibe/SCOPE.md` (committed at `73d0803`); coordinate before
-  changing shared schema or documentation. Graph-source scans can use
-  `entries.status = 'RELEVANT'` with the partial index; target recall needs separate review
+- ~~Build etymology graph edges~~ **DONE** (Dec 25): `edges` table populated with 6.66M edges
+  from 4.66M RELEVANT templates via `build_edges.py`. Includes exact, reconstruction,
+  and diacritic-fold matching with POS/id/etymology_number disambiguation.
+- **Deduplicate edges**: same source→target pair appears via multiple templates
+  (e.g. `ety` + `inh` both pointing to the same etymon). Need a dedup strategy —
+  keep all provenance rows or collapse to one edge per (source, target, relation)?
+- **Precompute transitive ancestor closures** per entry (user chose edges + closures).
+  Watch total DB size vs 20 GB VPS disk (currently 8.3 GB).
+- Scope decisions are in `.vibe/SCOPE.md`; coordinate before changing shared schema
+  or documentation. Graph-source scans can use `entries.status = 'RELEVANT'` with
+  the partial index; target recall needs separate review.
 - Flask webapp for exploration

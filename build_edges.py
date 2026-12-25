@@ -1,0 +1,702 @@
+"""Build the edges table from etymology_templates.
+
+Direction: source = ascendant (referenced etymon/component), target = descendant
+(the entry carrying the template). Reversed from raw data because graph
+traversal starts from descendants and walks up to ascendants.
+
+Strategy (two-pass for performance at 6.5M template rows):
+  Pass 1: stream all RELEVANT templates, extract refs, collect unique
+          (lang_code, word) pairs into a temp table.
+  Bulk:   join temp table against entries to load all candidate matches
+          into an in-memory dict.
+  Pass 2: stream templates again, extract refs, resolve from the dict,
+          disambiguate, and COPY edges into the edges table.
+
+Processing rules per template family (from template_lookup.md):
+
+  Source templates (inh, inh+, der, bor, bor+, lbor, uder):
+    arg2 = source lang_code, arg3 = source word, arg4 = alternate (secondary)
+
+  Component templates (af, affix, suffix, suf, prefix, compound, com):
+    arg1 = default lang, args 2+ = components, langN overrides lang for component N
+    posN = POS hint for component N
+
+  root: arg1 = current lang, arg2 = root lang, args 3+ = root words
+
+  surf: arg1 = lang (or +modifier), args 2+ = components (shifted if arg1 starts with + or -)
+
+  Packed templates (ety, etymon):
+    arg1 = default lang, args 2+ = :keyword markers and lang:word packed refs
+    inline <id:...> = direct sense/POS pointer for disambiguation
+    nested <ety:...> = recursive references
+
+Disambiguation policy:
+  1. Query (lang_code, word) — keep all matches
+  2. If inline <id:...> exists, match against target's POS or sense glosses
+  3. If pos hint exists and is canonical, filter by pos
+  4. If still multiple, store all candidates (marked ambiguous)
+  5. If zero, try fallbacks: leading-* removal, then record as unresolved
+"""
+
+import json
+import re
+import time
+import unicodedata
+from dataclasses import dataclass
+
+import psycopg
+
+DB_NAME = "etygraph"
+PROGRESS_EVERY = 200_000
+COPY_BATCH = 100_000
+
+# ---------------------------------------------------------------------------
+# Reference extraction
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Ref:
+    lang_code: str
+    word: str
+    relation: str = ""
+    role: str = ""
+    pos_hint: str = ""
+    id_hint: str = ""
+    etym_hint: str = ""
+    raw: str = ""
+
+
+INLINE_MOD_RE = re.compile(r"<([a-zA-Z0-9]+):([^<>]*)>")
+NESTED_ETY_RE = re.compile(r"<ety:([^<>]*(?:<[^<>]*>[^<>]*)*)>")
+FRAGMENT_RE = re.compile(r"#Etymology[ _](\d+)")
+
+CANONICAL_POS = {
+    "noun", "verb", "adj", "adv", "pron", "prep", "conj", "intj", "num",
+    "art", "det", "part", "prefix", "suffix", "root", "name", "char",
+    "character", "romanization", "phrase", "proverb", "symbol", "punct",
+    "cont", "abbr", "acronym", "classifier", "counter", "infl",
+}
+
+
+def strip_inline_modifiers(s: str) -> tuple[str, dict[str, str]]:
+    mods: dict[str, str] = {}
+    def _replace(m):
+        mods[m.group(1)] = m.group(2)
+        return ""
+    cleaned = INLINE_MOD_RE.sub(_replace, s)
+    return cleaned.strip(), mods
+
+
+def extract_fragment(s: str) -> tuple[str, str]:
+    m = FRAGMENT_RE.search(s)
+    if m:
+        return s[:m.start()].strip(), m.group(1)
+    return s, ""
+
+
+def clean_word(w: str) -> str:
+    w = w.strip()
+    if not w or w == "-":
+        return ""
+    return w
+
+
+def try_reconstruction_variants(word: str) -> list[str]:
+    variants = [word]
+    if word.startswith("*"):
+        variants.append(word[1:])
+    return variants
+
+
+def fold_diacritics(word: str) -> str:
+    """NFD-normalize and strip combining marks (category Mn).
+
+    Per template_lookup.md §2.4/§7: this is an opt-in fallback candidate,
+    tried only when the exact lookup misses and only for languages flagged
+    with diacritic_stripping=TRUE. Distinct letters that are not combining
+    marks (þ, ø, ł, đ) are NOT removed.
+    """
+    decomposed = unicodedata.normalize("NFD", word)
+    return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+
+
+# ---------------------------------------------------------------------------
+# Template-specific extractors
+# ---------------------------------------------------------------------------
+
+def extract_source_template(name: str, args: dict) -> list[Ref]:
+    refs = []
+    lang = args.get("2", "")
+    word = args.get("3", "")
+    pos_hint = args.get("pos", "")
+    relation = name.rstrip("+")
+
+    word_clean, mods = strip_inline_modifiers(word)
+    word_clean, frag = extract_fragment(word_clean)
+    word_clean = clean_word(word_clean)
+    if not word_clean or not lang:
+        return refs
+
+    refs.append(Ref(
+        lang_code=lang, word=word_clean, relation=relation,
+        pos_hint=pos_hint or mods.get("pos", ""),
+        id_hint=mods.get("id", ""), etym_hint=frag, raw=word,
+    ))
+
+    alt = args.get("4", "")
+    if alt:
+        alt_clean, alt_mods = strip_inline_modifiers(alt)
+        alt_clean = clean_word(alt_clean)
+        if alt_clean and alt_clean != word_clean:
+            refs.append(Ref(
+                lang_code=lang, word=alt_clean, relation=relation,
+                role="alternate",
+                pos_hint=pos_hint or alt_mods.get("pos", ""),
+                id_hint=alt_mods.get("id", ""), raw=alt,
+            ))
+    return refs
+
+
+def extract_component_template(name: str, args: dict) -> list[Ref]:
+    refs = []
+    default_lang = args.get("1", "")
+    relation = name
+
+    if name in ("suffix", "suf"):
+        roles = {2: "base", 3: "suffix"}
+    elif name == "prefix":
+        roles = {2: "prefix", 3: "base"}
+    else:
+        roles = {}
+
+    numeric_keys = sorted(int(k) for k in args if k.isdigit() and int(k) >= 2)
+    for n in numeric_keys:
+        raw_val = args.get(str(n), "")
+        if not raw_val:
+            continue
+        word_clean, mods = strip_inline_modifiers(raw_val)
+        word_clean, frag = extract_fragment(word_clean)
+        word_clean = clean_word(word_clean)
+        if not word_clean:
+            continue
+
+        comp_ordinal = n - 1
+        lang = args.get(f"lang{comp_ordinal}", default_lang)
+        pos_hint = args.get(f"pos{comp_ordinal}", "") or mods.get("pos", "")
+
+        if ":" in word_clean and not word_clean.startswith(":"):
+            parts = word_clean.split(":", 1)
+            if parts[0] and parts[1]:
+                lang = parts[0]
+                word_clean = parts[1]
+
+        refs.append(Ref(
+            lang_code=lang, word=word_clean, relation=relation,
+            role=roles.get(n, "component"), pos_hint=pos_hint,
+            id_hint=mods.get("id", ""), etym_hint=frag, raw=raw_val,
+        ))
+    return refs
+
+
+def extract_root_template(name: str, args: dict) -> list[Ref]:
+    refs = []
+    root_lang = args.get("2", "")
+    if not root_lang:
+        return refs
+
+    numeric_keys = sorted(int(k) for k in args if k.isdigit() and int(k) >= 3)
+    for n in numeric_keys:
+        raw_val = args.get(str(n), "")
+        if not raw_val:
+            continue
+        word_clean, mods = strip_inline_modifiers(raw_val)
+        word_clean = clean_word(word_clean)
+        if not word_clean:
+            continue
+        refs.append(Ref(
+            lang_code=root_lang, word=word_clean, relation="root",
+            role="root", id_hint=mods.get("id", ""), raw=raw_val,
+        ))
+    return refs
+
+
+def extract_surf_template(name: str, args: dict) -> list[Ref]:
+    refs = []
+    arg1 = args.get("1", "")
+    relation = "surf"
+    role_modifier = ""
+
+    if arg1.startswith(("+", "-")):
+        role_modifier = arg1
+        default_lang = args.get("2", "")
+        start = 3
+    else:
+        default_lang = arg1
+        start = 2
+
+    numeric_keys = sorted(int(k) for k in args if k.isdigit() and int(k) >= start)
+    for n in numeric_keys:
+        raw_val = args.get(str(n), "")
+        if not raw_val:
+            continue
+        word_clean, mods = strip_inline_modifiers(raw_val)
+        word_clean = clean_word(word_clean)
+        if not word_clean:
+            continue
+
+        comp_ordinal = n - start + 1
+        lang = args.get(f"lang{comp_ordinal}", default_lang)
+        pos_hint = args.get(f"pos{comp_ordinal}", "") or mods.get("pos", "")
+
+        refs.append(Ref(
+            lang_code=lang, word=word_clean, relation=relation,
+            role=role_modifier or "component", pos_hint=pos_hint,
+            id_hint=mods.get("id", ""), raw=raw_val,
+        ))
+    return refs
+
+
+def parse_packed_ref(s: str, default_lang: str, relation: str) -> list[Ref]:
+    refs = []
+
+    nested = NESTED_ETY_RE.findall(s)
+    outer = NESTED_ETY_RE.sub("", s)
+
+    word_clean, mods = strip_inline_modifiers(outer)
+    word_clean, frag = extract_fragment(word_clean)
+    word_clean = clean_word(word_clean)
+
+    if word_clean:
+        lang = default_lang
+        if ":" in word_clean and not word_clean.startswith(":"):
+            parts = word_clean.split(":", 1)
+            if parts[0] and parts[1]:
+                lang = parts[0]
+                word_clean = parts[1]
+
+        refs.append(Ref(
+            lang_code=lang, word=word_clean, relation=relation,
+            pos_hint=mods.get("pos", ""), id_hint=mods.get("id", ""),
+            etym_hint=frag, raw=s,
+        ))
+
+    for n in nested:
+        nested_relation = relation
+        m = re.match(r"^([a-z]+)<(.*)>$", n, re.DOTALL)
+        if m:
+            nested_relation = m.group(1)
+            inner = m.group(2)
+        else:
+            inner = n
+        for part in re.split(r">(?=<)", inner):
+            part = part.strip("<>")
+            if part:
+                refs.extend(parse_packed_ref(part, default_lang, nested_relation))
+
+    return refs
+
+
+def extract_packed_template(name: str, args: dict) -> list[Ref]:
+    refs = []
+    default_lang = args.get("1", "")
+    current_relation = name
+
+    numeric_keys = sorted(int(k) for k in args if k.isdigit() and int(k) >= 2)
+    for n in numeric_keys:
+        val = args.get(str(n), "")
+        if not val:
+            continue
+        if val.startswith(":"):
+            current_relation = val[1:]
+            continue
+        refs.extend(parse_packed_ref(val, default_lang, current_relation))
+
+    return refs
+
+
+SOURCE_TEMPLATES = {"inh", "inh+", "der", "bor", "bor+", "lbor", "uder"}
+COMPONENT_TEMPLATES = {"af", "affix", "suffix", "suf", "prefix", "compound", "com"}
+PACKED_TEMPLATES = {"ety", "etymon"}
+
+
+def extract_refs(name: str, args: dict) -> list[Ref]:
+    if name in SOURCE_TEMPLATES:
+        return extract_source_template(name, args)
+    elif name in COMPONENT_TEMPLATES:
+        return extract_component_template(name, args)
+    elif name == "root":
+        return extract_root_template(name, args)
+    elif name == "surf":
+        return extract_surf_template(name, args)
+    elif name in PACKED_TEMPLATES:
+        return extract_packed_template(name, args)
+    return []
+
+
+# ---------------------------------------------------------------------------
+# Entry lookup table (pre-loaded into memory)
+# ---------------------------------------------------------------------------
+
+class EntryLookup:
+    """In-memory lookup: (lang_code, word) -> list of entry records."""
+
+    def __init__(self, diacritic_codes: frozenset[str] = frozenset()):
+        self.data: dict[tuple[str, str], list[tuple]] = {}
+        self.diacritic_codes = diacritic_codes
+
+    def add(self, lang_code: str, word: str, line_no: int, pos: str,
+            etym_num: str, glosses: list):
+        key = (lang_code, word)
+        if key not in self.data:
+            self.data[key] = []
+        self.data[key].append((line_no, pos, etym_num, glosses))
+
+    def get(self, lang_code: str, word: str) -> list[tuple]:
+        return self.data.get((lang_code, word), [])
+
+    def resolve(self, ref: Ref, source_pos: str = "") -> list[tuple[int, str]]:
+        # Try exact + reconstruction variants first
+        for variant in try_reconstruction_variants(ref.word):
+            matches = self.get(ref.lang_code, variant)
+            if not matches:
+                continue
+
+            match_type = "exact" if variant == ref.word else "reconstruction"
+
+            if len(matches) == 1:
+                return [(matches[0][0], match_type)]
+
+            disambiguated = self._disambiguate(matches, ref, source_pos)
+            if disambiguated:
+                if len(disambiguated) == 1:
+                    return [(disambiguated[0][0], match_type)]
+                return [(m[0], match_type + "_ambiguous") for m in disambiguated]
+
+            return [(m[0], match_type + "_ambiguous") for m in matches]
+
+        # Exact missed: try diacritic-folded fallback for flagged languages
+        if ref.lang_code in self.diacritic_codes:
+            folded = fold_diacritics(ref.word)
+            if folded != ref.word:
+                for variant in try_reconstruction_variants(folded):
+                    matches = self.get(ref.lang_code, variant)
+                    if not matches:
+                        continue
+
+                    match_type = "diacritic_fold"
+                    if variant != folded:
+                        match_type = "diacritic_fold_reconstruction"
+
+                    if len(matches) == 1:
+                        return [(matches[0][0], match_type)]
+
+                    disambiguated = self._disambiguate(matches, ref, source_pos)
+                    if disambiguated:
+                        if len(disambiguated) == 1:
+                            return [(disambiguated[0][0], match_type)]
+                        return [(m[0], match_type + "_ambiguous") for m in disambiguated]
+
+                    return [(m[0], match_type + "_ambiguous") for m in matches]
+
+        return []
+
+    def _disambiguate(self, matches: list[tuple], ref: Ref,
+                      source_pos: str) -> list[tuple]:
+        candidates = matches
+
+        # 1. Inline <id:...> hint: match against POS or sense glosses
+        if ref.id_hint:
+            id_filtered = []
+            hint_lower = ref.id_hint.lower()
+            for m in candidates:
+                line_no, pos, etym_num, glosses = m
+                if ref.id_hint == pos:
+                    id_filtered.append(m)
+                    continue
+                if glosses:
+                    for g in glosses:
+                        if hint_lower in g.lower():
+                            id_filtered.append(m)
+                            break
+            if id_filtered:
+                candidates = id_filtered
+
+        # 2. POS hint filter (only if canonical)
+        pos_hint = ref.pos_hint
+        if not pos_hint and source_pos:
+            pos_hint = source_pos
+        if pos_hint and pos_hint in CANONICAL_POS:
+            pos_filtered = [m for m in candidates if m[1] == pos_hint]
+            if pos_filtered:
+                candidates = pos_filtered
+
+        # 3. Etymology number fragment
+        if ref.etym_hint:
+            etym_filtered = [m for m in candidates if m[2] == ref.etym_hint]
+            if etym_filtered:
+                candidates = etym_filtered
+
+        if len(candidates) < len(matches):
+            return candidates
+        return []
+
+
+# ---------------------------------------------------------------------------
+# Main build
+# ---------------------------------------------------------------------------
+
+def build_edges():
+    t0 = time.perf_counter()
+    conn = psycopg.connect(dbname=DB_NAME, user="postgres", autocommit=False)
+    cur = conn.cursor()
+
+    # Truncate edges for a fresh build
+    cur.execute("TRUNCATE edges")
+    conn.commit()
+    print("Edges table truncated.", flush=True)
+
+    # Preload diacritic-stripping flagged language codes
+    cur.execute("SELECT code FROM languages WHERE diacritic_stripping = TRUE")
+    diacritic_codes = frozenset(r[0] for r in cur.fetchall())
+    conn.commit()
+    print(f"Diacritic-stripping languages: {sorted(diacritic_codes)}", flush=True)
+
+    # ------------------------------------------------------------------
+    # Pass 1: collect unique (lang_code, word) pairs and source line_nos
+    # ------------------------------------------------------------------
+    t1 = time.perf_counter()
+    print("Pass 1: collecting unique references...", flush=True)
+
+    cur.execute("""
+        CREATE TEMP TABLE ref_pairs (
+            lang_code TEXT,
+            word TEXT,
+            PRIMARY KEY (lang_code, word)
+        )
+    """)
+
+    unique_pairs: set[tuple[str, str]] = set()
+    source_line_nos: set[int] = set()
+    processed = 0
+
+    with conn.cursor(name="pass1_scan") as scan:
+        scan.itersize = 100_000
+        scan.execute("""
+            SELECT t.line_no, t.name, t.args
+            FROM etymology_templates t
+            JOIN etymology_template_types tt ON tt.name = t.name
+            WHERE tt.status = 'RELEVANT'
+        """)
+        for line_no, name, args in scan:
+            processed += 1
+            source_line_nos.add(line_no)
+            if not args or not isinstance(args, dict):
+                continue
+            for ref in extract_refs(name, args):
+                if ref.lang_code and ref.word:
+                    unique_pairs.add((ref.lang_code, ref.word))
+                    if ref.word.startswith("*"):
+                        unique_pairs.add((ref.lang_code, ref.word[1:]))
+                    # Also collect diacritic-folded variant for flagged languages
+                    if ref.lang_code in diacritic_codes:
+                        folded = fold_diacritics(ref.word)
+                        if folded != ref.word:
+                            unique_pairs.add((ref.lang_code, folded))
+                            if folded.startswith("*"):
+                                unique_pairs.add((ref.lang_code, folded[1:]))
+            if processed % PROGRESS_EVERY == 0:
+                print(f"  {processed:,} templates, {len(unique_pairs):,} unique pairs "
+                      f"[{time.perf_counter()-t1:.1f}s]", flush=True)
+
+    print(f"Pass 1 done: {processed:,} templates, {len(unique_pairs):,} unique pairs, "
+          f"{len(source_line_nos):,} source entries "
+          f"[{time.perf_counter()-t1:.1f}s]", flush=True)
+
+    # Load pairs into temp table via COPY
+    with cur.copy("COPY ref_pairs (lang_code, word) FROM STDIN") as copy:
+        for lang, word in unique_pairs:
+            copy.write_row((lang, word))
+    conn.commit()
+
+    # ------------------------------------------------------------------
+    # Bulk: load all matching entries into memory
+    # ------------------------------------------------------------------
+    t2 = time.perf_counter()
+    print("Loading matching entries into memory...", flush=True)
+
+    lookup = EntryLookup(diacritic_codes=diacritic_codes)
+    cur.execute("""
+        SELECT e.lang_code, e.word, e.line_no, e.pos, e.etymology_number,
+               e.json->'senses' AS senses
+        FROM entries e
+        JOIN ref_pairs r ON r.lang_code = e.lang_code AND r.word = e.word
+    """)
+    loaded = 0
+    for lang, word, line_no, pos, etym_num, senses in cur:
+        glosses = []
+        if senses and isinstance(senses, list):
+            for sense in senses[:3]:
+                if isinstance(sense, dict):
+                    glosses.extend(sense.get("glosses", []))
+        lookup.add(lang, word, line_no, pos, etym_num, glosses)
+        loaded += 1
+
+    conn.commit()
+    print(f"Loaded {loaded:,} candidate entries into memory "
+          f"[{time.perf_counter()-t2:.1f}s]", flush=True)
+    print(f"Lookup keys: {len(lookup.data):,}", flush=True)
+
+    # Clean up temp table
+    cur.execute("DROP TABLE IF EXISTS ref_pairs")
+    conn.commit()
+
+    # ------------------------------------------------------------------
+    # Bulk: load source entry POS values into memory
+    # ------------------------------------------------------------------
+    t2b = time.perf_counter()
+    print("Loading source entry POS values...", flush=True)
+
+    source_pos_map: dict[int, str] = {}
+    # Use a temp table for the line_nos to avoid a huge IN clause
+    cur.execute("""
+        CREATE TEMP TABLE source_lines (
+            line_no INTEGER PRIMARY KEY
+        )
+    """)
+    with cur.copy("COPY source_lines (line_no) FROM STDIN") as copy:
+        for ln in source_line_nos:
+            copy.write_row((ln,))
+    conn.commit()
+
+    cur.execute("""
+        SELECT e.line_no, e.pos
+        FROM entries e
+        JOIN source_lines s ON s.line_no = e.line_no
+    """)
+    for line_no, pos in cur:
+        source_pos_map[line_no] = pos or ""
+    conn.commit()
+    cur.execute("DROP TABLE IF EXISTS source_lines")
+    conn.commit()
+    print(f"Loaded {len(source_pos_map):,} source POS values "
+          f"[{time.perf_counter()-t2b:.1f}s]", flush=True)
+
+    # ------------------------------------------------------------------
+    # Pass 2: stream templates (client-side cursor), resolve, batch insert
+    # ------------------------------------------------------------------
+    t3 = time.perf_counter()
+    print("Pass 2: resolving and inserting edges...", flush=True)
+
+    edges_inserted = 0
+    unresolved = 0
+    ambiguous = 0
+    processed = 0
+
+    insert_sql = """
+        INSERT INTO edges (source_line_no, target_line_no, template_name,
+                           relation, role, match_type, raw_args,
+                           raw_target_lang, raw_target_word)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+
+    # ------------------------------------------------------------------
+    # Pass 2: stream templates, resolve, batch insert
+    # Use TWO connections: one for the server-side cursor (read, no commits)
+    # and one for INSERT writes (periodic commits). Committing on the read
+    # connection would close the server-side cursor.
+    # ------------------------------------------------------------------
+    t3 = time.perf_counter()
+    print("Pass 2: resolving and inserting edges...", flush=True)
+
+    edges_inserted = 0
+    unresolved = 0
+    ambiguous = 0
+    processed = 0
+
+    write_conn = psycopg.connect(dbname=DB_NAME, user="postgres", autocommit=False)
+    write_cur = write_conn.cursor()
+    insert_sql = """
+        INSERT INTO edges (source_line_no, target_line_no, template_name,
+                           relation, role, match_type, raw_args,
+                           raw_target_lang, raw_target_word)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    """
+
+    with conn.cursor(name="pass2_scan") as scan:
+        scan.itersize = 50_000
+        scan.execute("""
+            SELECT t.line_no, t.name, t.args
+            FROM etymology_templates t
+            JOIN etymology_template_types tt ON tt.name = t.name
+            WHERE tt.status = 'RELEVANT'
+        """)
+
+        batch: list[tuple] = []
+        for line_no, name, args in scan:
+            processed += 1
+            if not args or not isinstance(args, dict):
+                continue
+
+            source_pos = source_pos_map.get(line_no, "")
+
+            for ref in extract_refs(name, args):
+                if not ref.lang_code or not ref.word:
+                    continue
+
+                resolved = lookup.resolve(ref, source_pos)
+                if not resolved:
+                    unresolved += 1
+                    continue
+
+                for target_line_no, match_type in resolved:
+                    if "ambiguous" in match_type:
+                        ambiguous += 1
+                    if target_line_no == line_no:
+                        continue
+                    batch.append((
+                        target_line_no,   # source = ascendant
+                        line_no,          # target = descendant
+                        name,
+                        ref.relation,
+                        ref.role,
+                        match_type,
+                        json.dumps(args),
+                        ref.lang_code,
+                        ref.word,
+                    ))
+
+            # Flush batch periodically on the write connection
+            if len(batch) >= 50_000:
+                write_cur.executemany(insert_sql, batch)
+                edges_inserted += len(batch)
+                batch = []
+                write_conn.commit()
+
+            if processed % PROGRESS_EVERY == 0:
+                elapsed = time.perf_counter() - t3
+                print(f"  {processed:,} templates, {edges_inserted:,} edges, "
+                      f"{unresolved:,} unresolved, {ambiguous:,} ambiguous "
+                      f"[{elapsed:.1f}s]", flush=True)
+
+        # Final flush
+        if batch:
+            write_cur.executemany(insert_sql, batch)
+            edges_inserted += len(batch)
+            write_conn.commit()
+
+    write_cur.close()
+    write_conn.close()
+    cur.close()
+    conn.close()
+
+    elapsed = time.perf_counter() - t0
+    print(f"\n=== Done ===", flush=True)
+    print(f"  Templates processed: {processed:,}", flush=True)
+    print(f"  Edges inserted: {edges_inserted:,}", flush=True)
+    print(f"  Unresolved refs: {unresolved:,}", flush=True)
+    print(f"  Ambiguous refs: {ambiguous:,}", flush=True)
+    print(f"  Total time: {elapsed:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    build_edges()
