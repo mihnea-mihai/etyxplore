@@ -3,9 +3,11 @@
 Parses each line in Python, extracts word/lang_code/pos/etymology_number into
 dedicated columns, and COPYs everything (plus the raw line as json JSONB) in a
 single pass. The composite index is built after the load, then a languages
-table (name, code, entry_count) and an etymology_templates table (one row per
+table (name, code, entry_count), an etymology_templates table (one row per
 template object in each entry's json, FK to entries.line_no, with a
-denormalized entry_count per template name) are populated from entries.
+denormalized entry_count per template name), and the etymology_template_types
+registry (one status per distinct name, parent of the template-name FK) are
+populated from entries.
 Drops and recreates the database first.
 
 COLLATION: the database is created with LC_COLLATE/LC_CTYPE='C' (byte order).
@@ -22,6 +24,8 @@ import json
 import time
 
 import psycopg
+
+from template_types import create_template_types
 
 INPUT_PATH = "input/trimmed-wiktextract.jsonl"
 DB_NAME = "etygraph"
@@ -139,9 +143,19 @@ cur.execute("""
         END
     ) AS t(obj)
 """)
+
+# One status per distinct template name. RARE is assigned first; see
+# template_types.py for the agreed classification precedence and FK direction.
+create_template_types(cur)
 cur.execute("CREATE INDEX etymology_templates_line_no_idx ON etymology_templates (line_no)")
 cur.execute("ANALYZE etymology_templates")
 conn.commit()
+n_types = cur.execute("SELECT COUNT(*) FROM etymology_template_types").fetchone()[0]
+n_distinct_names = cur.execute("SELECT COUNT(DISTINCT name) FROM etymology_templates").fetchone()[0]
+if n_types != n_distinct_names:
+    print(f"WARNING: template-type coverage mismatch registry={n_types:,} distinct={n_distinct_names:,}", flush=True)
+else:
+    print(f"etymology_template_types: {n_types:,} names (matches distinct template names).", flush=True)
 n_tmpl = cur.execute("SELECT COUNT(*) FROM etymology_templates").fetchone()[0]
 expected_tmpl = cur.execute("""
     SELECT COALESCE(SUM(jsonb_array_length(json->'etymology_templates')), 0)

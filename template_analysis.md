@@ -2,7 +2,7 @@
 
 Total rows: 6,509,434 · distinct template names: 1,113
 
-For the argument-to-entry lookup mappings, normalization rules, and worked references derived from these samples, see [`template_lookup.md`](template_lookup.md).
+For the argument-to-entry lookup mappings, normalization rules, and worked references derived from these samples, see [`template_lookup.md`](template_lookup.md). The authoritative graph filter is the `etymology_template_types` registry: `cog` and `doublet` are `IRRELEVANT` lateral relations, and `RARE` is assigned before all semantic checks.
 
 ## Most-used templates covering >=90% of all rows (cumulative)
 

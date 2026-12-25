@@ -11,9 +11,10 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~3 min)
    - Drops/recreates the DB **with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`** (see incident below)
    - One-pass Python parse + COPY of all columns (raw line → `json` JSONB)
-   - Composite index `entries_natural_key`, then `languages` and `etymology_templates`
-     tables, then a sanity check comparing index-condition vs full-scan counts
-     (guards against corrupt indexes)
+   - Composite index `entries_natural_key`, then `languages`, `etymology_templates`,
+     and the `etymology_template_types` registry (including the template-name FK
+     and child name index), then a sanity check comparing index-condition vs
+     full-scan counts (guards against corrupt indexes)
 
 ## Schema (etygraph)
 
@@ -29,6 +30,19 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
     `COUNT(*) OVER (PARTITION BY name)` — no UPDATE, no MVCC bloat)
   - index `etymology_templates_line_no_idx` ON (line_no)
   - no ordinal column: template order within an entry is not preserved
+- **etymology_template_types**: `name` TEXT PRIMARY KEY | `status` TEXT NOT NULL
+  - status CHECK allows `RELEVANT`, `IRRELEVANT`, `METADATA`, `RARE`
+  - one row for every distinct template name; parent of FK
+    `etymology_templates_name_fk` on `etymology_templates(name)`
+  - child index `etymology_templates_name_idx` supports FK checks and status/name joins
+  - **RARE has first precedence**: rank names by `row_count DESC, name`; ranks after
+    the established top 25 (bottom ~10% by cumulative row coverage) are `RARE` and
+    receive no later semantic checks (1,088 names)
+  - within the top 25: lateral `cog`/`doublet` = `IRRELEVANT` (2);
+    `yesno`/`glossary`/`etymid`/`m-g`/`lit` = `METADATA` (5);
+    the other 18 directional/component templates = `RELEVANT`
+  - lateral variants outside the top 25 therefore remain `RARE`, not `IRRELEVANT`
+  - live verified counts: 18 RELEVANT, 2 IRRELEVANT, 5 METADATA, 1,088 RARE = 1,113
 
 ## Verified ground truth (Dec 25 — file == DB, all query forms agree)
 
@@ -39,6 +53,8 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   incl. line_no 1, 550503, 107674/107695; 0 orphans; 0 NULL name/args)
 - entry_count populated on all 6,509,434 rows; window-COUNT approach verified equal
   to GROUP BY counts for all 1,113 names (EXCEPT both directions = 0)
+- template-type registry covers 1,113/1,113 distinct names; orphan template rows = 0;
+  FK and status CHECK constraints are validated; status counts match the rule above
 - 4-field lookup ~0.1 ms via `entries_natural_key`; amcheck: both entries indexes clean
 - Build sanity check prints "all scan forms agree"
 
@@ -96,6 +112,9 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
-- Build etymology graph edges from the `etymology_templates` table using `template_lookup.md`;
+- Build etymology graph edges from `etymology_templates` joined to
+  `etymology_template_types`, processing only `RELEVANT` names and using `template_lookup.md`;
   start with exact positional lookups, then add reviewed normalization and packed-parser rules
+- The scope session can now consume the ready registry for edge/closure design; its
+  uncommitted `.vibe/SCOPE.md` is owned by that session and must not be overwritten here
 - Flask webapp for exploration

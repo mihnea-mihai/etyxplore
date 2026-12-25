@@ -4,7 +4,9 @@
 
 This guide covers the **25 most-used template names** in `etygraph.etymology_templates` (together 90.07% of the 6,509,434 template rows). It is based on the 30 examples per template in [`template_analysis.md`](template_analysis.md), followed by paired `args`/source-entry lookups against the live database.
 
-It is a practical resolver guide, not a complete grammar for every Wiktionary template. The remaining 1,088 template names need the same treatment before the graph builder can claim full coverage. Arguments and mappings below are inferred from the observed data; unusual rows should be retained as unresolved references for review rather than silently discarded.
+It is a practical resolver guide, not a complete grammar for every Wiktionary template. The remaining 1,088 template names are currently `RARE` in `etymology_template_types` and are excluded unless separately reviewed. Arguments and mappings below are inferred from the observed data; unusual rows should be retained as unresolved references for review rather than silently discarded.
+
+**Graph-filter rule:** the registry is authoritative. Only `RELEVANT` template types should generate graph edges. `cog` and `doublet` are `IRRELEVANT` lateral relationships; their lookup notes below are retained to explain the data, not to generate edges. `RARE` is assigned before lateral or metadata checks, so lateral variants outside the top 25 remain `RARE`.
 
 A template row identifies its **source/current entry** by `etymology_templates.line_no → entries.line_no`. A resolved reference produces a candidate edge:
 
@@ -88,10 +90,10 @@ A miss therefore means **unresolved**, not “not a valid etymological reference
 
 `langN` and `posN` below refer to the component's ordinal number, not necessarily the numeric positional key. In an unshifted component template, component 1 is usually arg `2`, component 2 is arg `3`, and so on.
 
-| Template | Target language | Target word argument(s) | Optional target disambiguation | Meaning of generated edge |
+| Template | Target language | Target word argument(s) | Optional target disambiguation | Meaning / graph treatment |
 |---|---|---|---|---|
 | `ety` | Packed `lang:` prefix, otherwise arg `1` | Packed references in numeric args `2+`; skip `:keyword` values | Inline `<pos:...>`; explicit fragments | Relation keyword plus referenced etymon/component |
-| `cog` | arg `1` | arg `2` | named `pos` as a soft filter | Cognate mention |
+| `cog` | arg `1` | arg `2` | named `pos` as a soft filter | `IRRELEVANT` lateral relation; reference only—no graph edge |
 | `inh` | arg `2` | arg `3`; inspect arg `4` only as a secondary/alternate form | named `pos` as a soft filter | Inherited from source |
 | `der` | arg `2` | arg `3`; arg `4` is usually alternate/display, not a second primary source | named `pos`/`t` carefully | Derived from source |
 | `af` | arg `1`, overridden by `langN` | every component in args `2+`; commonly arg `2` base and arg `3` affix | `posN` | Derived word → each base/affix/component |
@@ -111,7 +113,7 @@ A miss therefore means **unresolved**, not “not a valid etymological reference
 | `surf` | Normally arg `1`; if arg `1` starts `+` or `-`, arg `2` | Normally args `2+`; shifted form uses args `3+` | `posN` | Surface analysis → each component; retain leading modifier as edge subtype |
 | `uder` | arg `2` | arg `3`; arg `4` can be an alternate/inflected form or stem | named `pos` as a soft filter | Undefined/uncertain derivation from source |
 | `etymid` | none for a target word | none; arg `2` is an etymology-section ID/anchor | May help identify the current section | No target edge by itself |
-| `doublet` | arg `1` | every numeric arg `2+` | `posN`; `#Etymology_2`/`#Etymology 2` fragment | Entry → each same-language doublet |
+| `doublet` | arg `1` | every numeric arg `2+` | `posN`; `#Etymology_2`/`#Etymology 2` fragment | `IRRELEVANT` lateral relation; reference only—no graph edge |
 | `m-g` | none | none; arg `1` is meaning/gloss text | none | Metadata; no edge |
 | `lit` | none | none; arg `1` is literal translation/gloss text | none | Metadata; no edge |
 | `lbor` | arg `2` | arg `3`; arg `4` can be an alternate/inflected form | named `pos` as a soft filter | Learned borrowing from source |
@@ -142,7 +144,9 @@ Examples verified against `entries`:
 
 Do not automatically promote arg `4` or arg `5` to a primary edge. Rows exist with an empty arg `3` and a value in arg `4`, but other rows use arg `4` for display text or an inflected form. Those cases need template-specific review or a lower-confidence secondary edge.
 
-### 4.2 `cog`
+### 4.2 `cog` — IRRELEVANT lateral reference
+
+**Registry status: `IRRELEVANT`.** Do not emit graph edges from `cog`. The mapping below documents the raw data for reference and possible later review only.
 
 ```text
 arg 1 = cognate's lang_code
@@ -246,7 +250,9 @@ Verified examples:
 
 Nested example requiring recursive handling: line 360837 (`pelto`, `eo`) contains `en:pelt<ety:uder<la:pellis<t:skin>>>`. The outer reference is `("en", "pelt")`; the nested expression additionally references `("la", "pellis")` with relation `uder`. Do not flatten this into the literal string `pelt<ety:...>` or discard the nested edge.
 
-### 4.7 `doublet`
+### 4.7 `doublet` — IRRELEVANT lateral reference
+
+**Registry status: `IRRELEVANT`.** Do not emit graph edges from `doublet`. The fragment and argument mapping below are reference documentation only.
 
 ```text
 arg 1 = language of the doublet(s)
@@ -261,7 +267,9 @@ For line 37241 (`lynx`, `en`):
 
 Split the fragment from the word. The word candidates are `("en", "onza")` and `("en", "ounce")`; the explicit `#Etymology_2` fragment can be mapped to `etymology_number="2"`, selecting lines 1819819 and 255105 respectively. Also observe the space variant `#Etymology 2` in other rows. Without the fragment, both etymology 1 and 2 rows are returned and must remain ambiguous.
 
-### 4.8 Metadata-only templates in this top-25 set
+### 4.8 `METADATA` templates in this top-25 set
+
+These five templates have registry status `METADATA` and do not generate edges.
 
 * `yesno`: observed args are display/logic values such as `{"1":"", "2":"i", "3":"I"}` or `{"1":"", "2":"p", "3":"P"}`. No word target.
 * `glossary`: arg `1` is a label such as `Inherited`, `Derived`, `participle`, or `portmanteau`; no word target.
@@ -318,14 +326,15 @@ The following target `lang_code` values had at least one collected-sample refere
 
 The sample did **not** show a verified intended-reference fold fallback for `ine-pro`, `gem-pro`, `sla-pro`, `grc`, or `sa`; their exact diacritics often occur in the stored entry titles. This is not evidence that those languages never need folding, but it is a reason not to enable a blanket rule.
 
-A concrete warning against replacing exact matches with folded ones: on line 2731, a `cog` reference to `grc` `ὁ` has exact article/pronoun matches, while folding it to `ο` finds a different character entry (line 198821). Keep exact and folded results distinct and record which rule produced each edge.
+A concrete warning against replacing exact matches with folded ones: on line 2731, the raw `cog` row referencing `grc` `ὁ` has exact article/pronoun matches, while folding it to `ο` finds a different character entry (line 198821). That `cog` row is itself `IRRELEVANT` and produces no edge; it is used here only to illustrate why exact and folded results must remain distinct and why the rule producing each candidate must be recorded.
 
 ## 8. Recommended implementation order
 
-1. Implement the fixed positional mappings for the source and component templates.
-2. Add leading-`*` candidate generation and explicit fragment handling; test the reconstruction examples above.
-3. Add `langN` overrides and the `surf` shifted layout.
-4. Add a recursive packed-reference parser for `ety`/`etymon`.
-5. Resolve exact matches and report ambiguity before adding any spelling fallback.
-6. Add the language-specific diacritic rules from section 7 as a separately reviewed configuration, followed by affix variants and language-code aliases.
-7. Only then deduplicate graph edges. The same relation can appear through multiple template rows (`ety`/`etymon`, `inh`/`inh+`, or repeated rows on one entry), so template-row count is not edge count.
+1. Join `etymology_templates` to `etymology_template_types` and process only `RELEVANT` names. Exclude `RARE`, `IRRELEVANT` (including `cog` and `doublet`), and `METADATA` rows from graph-edge generation.
+2. Implement the fixed positional mappings for the source and component templates.
+3. Add leading-`*` candidate generation and explicit fragment handling; test the reconstruction examples above.
+4. Add `langN` overrides and the `surf` shifted layout.
+5. Add a recursive packed-reference parser for `ety`/`etymon`.
+6. Resolve exact matches and report ambiguity before adding any spelling fallback.
+7. Add the language-specific diacritic rules from section 7 as a separately reviewed configuration, followed by affix variants and language-code aliases.
+8. Only then deduplicate graph edges. The same relation can appear through multiple template rows (`ety`/`etymon`, `inh`/`inh+`, or repeated rows on one entry), so template-row count is not edge count.
