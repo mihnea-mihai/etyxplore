@@ -191,7 +191,10 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   exact-match fallback below that), single language combobox (the pick shows in
   the input itself as "Name (code)"; hidden `#lang-code` inside the form carries
   the submission value; typing in the box clears the pick; focusing with an
-  active pick selects the whole label so typing replaces it), languages-of-interest
+  active pick selects the whole label so typing replaces it; clicking the box
+  queries with `q=''` via `htmx.ajax` in app.js so the top languages by entry
+  count show even when it holds a pick — the `focus` trigger was removed from
+  `hx-trigger` to avoid a racing query with the box's current value), languages-of-interest
   multiselect persisted in cookie `loi` (server renders chips from the cookie;
   `static/app.js` manages add/remove — chips are only used for this multi-select).
 - Word lookup is **RELEVANT-only, all languages** (user decision): byte-range

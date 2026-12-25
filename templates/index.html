@@ -20,10 +20,13 @@
 
     <div class="mb-3 lookup">
       <label for="lang-filter" class="form-label">Language</label>
+      {# Clicking the box queries with q='' (top languages by entry count) — see
+         app.js. The focus trigger is deliberately absent so no second query
+         races it with the box's current value. #}
       <input id="lang-filter" class="form-control" name="q" autocomplete="off"
              placeholder="type to filter languages, then pick one…"
              hx-get="{{ url_for('api_languages') }}" hx-vals='{"mode": "single"}'
-             hx-trigger="focus, input changed delay:300ms"
+             hx-trigger="input changed delay:300ms"
              hx-target="#lang-dropdown" hx-swap="innerHTML">
       <div id="lang-dropdown" class="lookup-dropdown"></div>
     </div>

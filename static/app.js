@@ -58,6 +58,17 @@ document.addEventListener("focus", (e) => {
   }
 }, true);
 
+// Clicking into the language box always queries with 0 characters, so the top
+// languages by entry count show up even when the box holds a pick — the box's
+// own value must not be sent as the filter on click. (The focus trigger was
+// removed from hx-trigger in index.html to avoid a second, racing query.)
+document.addEventListener("click", (e) => {
+  if (e.target.id === "lang-filter") {
+    htmx.ajax("GET", e.target.getAttribute("hx-get") + "?q=&mode=single",
+      "#lang-dropdown");
+  }
+});
+
 // --- languages of interest (cookie-persisted) ---
 
 const LOI_COOKIE = "loi";
