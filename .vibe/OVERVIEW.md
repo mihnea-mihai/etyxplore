@@ -20,8 +20,8 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
      migration is `migrate_entry_status.py` (already run, without dropping the DB)
    - Then derives `languages.status` from entry status via `language_status.py`
      (RELEVANT iff the language has ≥1 RELEVANT entry); guarded one-time live
-     migration is `migrate_language_status.py` (**NOT yet run** — deferred until
-     the edges build finishes, user decision Dec 26)
+     migration is `migrate_language_status.py` (already run Dec 26, without
+     dropping the DB: 2,734 RELEVANT / 2,428 IRRELEVANT, 0 mismatches)
 
 ## Schema (etygraph)
 
@@ -33,7 +33,7 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 - **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER | `diacritic_stripping` BOOLEAN NOT NULL DEFAULT FALSE | `status` TEXT NOT NULL DEFAULT 'IRRELEVANT'
   - `status = 'RELEVANT'` iff the language has ≥1 RELEVANT entry (derived from
     `entries.status`; binary CHECK constraint); IRRELEVANT languages are excluded
-    from the UI dropdowns. **Column pending on the live DB** — see Next steps.
+    from the UI dropdowns. Live counts (Dec 26): 2,734 RELEVANT / 2,428 IRRELEVANT
   - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
   - `diacritic_stripping = TRUE` only for the hand-reviewed fold-fallback subset curated in
     **`diacritic_languages.py`** (ang, ar, be, bg, goh, gmh, la, lt, odt, ru, uk — the
@@ -104,6 +104,10 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   FK and status CHECK constraints are validated; status counts match the rule above
 - `entries.status`: 2,671,368 RELEVANT / 8,450,163 IRRELEVANT; independent
   `EXISTS` comparison found 0 mismatches and 0 invalid/NULL statuses
+- `languages.status`: 2,734 RELEVANT / 2,428 IRRELEVANT (Dec 26 migration, 0
+  mismatches vs distinct relevant lang_codes); UI verified via Flask test_client —
+  `/api/languages` offers only RELEVANT codes, IRRELEVANT languages unfindable by
+  code or name, `loi` chips skip them; word lookup and `/entry` regressions pass
 - Filtered 4-field lookup used the partial index at 0.099 ms in one `EXPLAIN ANALYZE`
   run; the same lookup without the status predicate used a parallel sequential scan
   at 460 ms (illustrative single run, not a benchmark)
@@ -166,13 +170,6 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
-- **Run `migrate_language_status.py`** (ready, guarded): adds + populates
-  `languages.status` on the live DB, verifies counts, vacuums. Deferred until the
-  "Etymology graph edges" session's build finishes (user decision, Dec 26) — that
-  session was asked to reply here when done. Until it runs, `/api/languages`
-  and `loi` chip rendering error (missing column); word lookup is unaffected.
-  The `app.py` filters are already committed (they rode along uncommitted in
-  the word-dropdown session's commit `50e0efd`).
 - ~~Build etymology graph edges~~ **DONE** (Dec 25): `edges` table populated with 6.66M edges
   from 4.66M RELEVANT templates via `build_edges.py`. Includes exact, reconstruction,
   and diacritic-fold matching with POS/id/etymology_number disambiguation.
@@ -203,8 +200,7 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   (`languages.status = 'RELEVANT'`), ordered `entry_count DESC`, top 20
   (5,162 rows — trivial scan). Same fragment serves both pickers
   (`mode=single|multi` switches the onclick action). `loi` cookie chips also
-  skip IRRELEVANT languages. NOTE: errors until `migrate_language_status.py`
-  has been run (column missing on the live DB).
+  skip IRRELEVANT languages.
 - `/entry` permalink: natural key `?word=&lang=&pos=&etym=` (any subset,
   RELEVANT only) → 0 matches = not-found page, 1 = details, >1 = disambiguation
   table (language/POS/etym/first gloss, cap 50 + total count). Option links carry
