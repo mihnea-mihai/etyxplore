@@ -421,12 +421,9 @@ class EntryLookup:
             if id_filtered:
                 candidates = id_filtered
 
-        # 2. POS hint filter (only if canonical)
-        pos_hint = ref.pos_hint
-        if not pos_hint and source_pos:
-            pos_hint = source_pos
-        if pos_hint and pos_hint in CANONICAL_POS:
-            pos_filtered = [m for m in candidates if m[1] == pos_hint]
+        # 2. Explicit POS hint from template args (only if canonical)
+        if ref.pos_hint and ref.pos_hint in CANONICAL_POS:
+            pos_filtered = [m for m in candidates if m[1] == ref.pos_hint]
             if pos_filtered:
                 candidates = pos_filtered
 
@@ -435,6 +432,14 @@ class EntryLookup:
             etym_filtered = [m for m in candidates if m[2] == ref.etym_hint]
             if etym_filtered:
                 candidates = etym_filtered
+
+        # 4. LAST RESORT: assume source POS = target POS.
+        #    source_pos comes from the entries table so it's always a valid POS;
+        #    no CANONICAL_POS guard needed here.
+        if len(candidates) > 1 and source_pos:
+            src_filtered = [m for m in candidates if m[1] == source_pos]
+            if src_filtered:
+                candidates = src_filtered
 
         if len(candidates) < len(matches):
             return candidates
