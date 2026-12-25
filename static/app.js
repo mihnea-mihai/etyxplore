@@ -30,21 +30,33 @@ function pickWord(btn) {
 }
 
 // --- single language picker ---
+// Combobox like the word picker: the pick shows in the input itself as
+// "Name (code)"; the hidden #lang-code (inside the search form) carries the
+// submission value. No chip — chips are only for the multi-select below.
 
 function pickLang(btn) {
+  const input = document.getElementById("lang-filter");
   document.getElementById("lang-code").value = btn.dataset.code;
-  const box = document.getElementById("lang-selected");
-  box.innerHTML = "";
-  box.appendChild(makeChip(btn.dataset.code,
-    btn.dataset.name + " (" + btn.dataset.code + ")", clearLang, "text-bg-primary"));
-  document.getElementById("lang-filter").value = "";
+  input.value = btn.dataset.name + " (" + btn.dataset.code + ")";
   clearDropdown("lang-dropdown");
 }
 
-function clearLang() {
-  document.getElementById("lang-code").value = "";
-  document.getElementById("lang-selected").innerHTML = "";
-}
+// Delegated listeners, so script load order does not matter:
+// - typing in the language box invalidates the pick: the hidden field is
+//   cleared until an option is picked again (programmatic value sets, like
+//   pickLang's, do not fire input events);
+// - focusing the box with an active pick selects the whole label, so typing
+//   replaces it instead of appending to it.
+document.addEventListener("input", (e) => {
+  if (e.target.id === "lang-filter") {
+    document.getElementById("lang-code").value = "";
+  }
+});
+document.addEventListener("focus", (e) => {
+  if (e.target.id === "lang-filter" && document.getElementById("lang-code").value) {
+    e.target.select();
+  }
+}, true);
 
 // --- languages of interest (cookie-persisted) ---
 

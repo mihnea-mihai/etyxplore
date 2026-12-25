@@ -188,9 +188,12 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 - Run: `python app.py` → http://127.0.0.1:5000 (DSN env `ETYGRAPH_DSN`, default
   `dbname=etygraph user=postgres`). Flask dev server; use gunicorn on the VPS later.
 - `/` search page: global word combobox (HTMX, 1 s debounce, min 3 chars with
-  exact-match fallback below that), single
-  language picker, languages-of-interest multiselect persisted in cookie `loi`
-  (server renders chips from the cookie; `static/app.js` manages add/remove).
+  exact-match fallback below that), single language combobox (the pick shows in
+  the input itself as "Name (code)"; hidden `#lang-code` inside the form carries
+  the submission value; typing in the box clears the pick; focusing with an
+  active pick selects the whole label so typing replaces it), languages-of-interest
+  multiselect persisted in cookie `loi` (server renders chips from the cookie;
+  `static/app.js` manages add/remove — chips are only used for this multi-select).
 - Word lookup is **RELEVANT-only, all languages** (user decision): byte-range
   `word >= p AND word < succ(p)` where succ increments the last non-U+10FFFF code
   point (UTF-8 preserves code-point order → exact under C collation, same rewrite
