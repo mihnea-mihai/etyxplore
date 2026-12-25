@@ -2,6 +2,8 @@
 
 Total rows: 6,509,434 · distinct template names: 1,113
 
+For the argument-to-entry lookup mappings, normalization rules, and worked references derived from these samples, see [`template_lookup.md`](template_lookup.md).
+
 ## Most-used templates covering >=90% of all rows (cumulative)
 
 | # | name | rows | cumulative share |

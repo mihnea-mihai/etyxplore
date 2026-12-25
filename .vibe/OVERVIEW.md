@@ -77,6 +77,13 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   (`t`/`tr`/`ts`, `id`, `tree`, `text`, `nocat`/`nocap`, `pos`, `sort`, `sc`, `alt1/2`,
   `gloss1/2`, `infl1`, `lit`, `g`/`g2`/`g3`). Per-template args schemas inferred from 30 random
   examples each, with the examples: **`template_analysis.md`** (committed).
+- **Template resolver guide: `template_lookup.md`** — maps the top-25 template args to target
+  `(lang_code, word)` candidates, including component/base/affix roles, packed `ety`/`etymon`
+  references, POS/etymology disambiguation, and unresolved-reference reporting. Reconstructions
+  are valid targets: try raw and one-leading-`*`-removed forms; do not strip `-pro` or trailing
+  root hyphens. Section 7 records observed, opt-in diacritic-fold candidates for `ang`, `ar`,
+  `be`, `bg`, `cv`, `goh`, `gmh`, `he`, `la`, `lt`, `odt`, `ru`, `sh`, `syc`, `uk`, and `yo`;
+  these are not applied globally and need separate review (especially `cv`, `he`, `syc`, `yo`).
 
 ## Key facts
 
@@ -89,5 +96,6 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
-- Build etymology graph edges from the `etymology_templates` table (name + args)
+- Build etymology graph edges from the `etymology_templates` table using `template_lookup.md`;
+  start with exact positional lookups, then add reviewed normalization and packed-parser rules
 - Flask webapp for exploration
