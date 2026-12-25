@@ -2,12 +2,13 @@
 
 Parses each line in Python, extracts word/lang_code/pos/etymology_number into
 dedicated columns, and COPYs everything (plus the raw line as json JSONB) in a
-single pass. The composite index is built after the load, then a languages
-table (name, code, entry_count), an etymology_templates table (one row per
-template object in each entry's json, FK to entries.line_no, with a
-denormalized entry_count per template name), and the etymology_template_types
-registry (one status per distinct name, parent of the template-name FK) are
-populated from entries.
+single pass. A languages table (name, code, entry_count), an
+etymology_templates table (one row per template object in each entry's json,
+FK to entries.line_no, with a denormalized entry_count per template name), and
+the etymology_template_types registry (one status per distinct name, parent of
+the template-name FK) are populated from entries. Entry status is then derived
+from the registry and the natural-key index is rebuilt as a RELEVANT-only
+partial index.
 Drops and recreates the database first.
 
 COLLATION: the database is created with LC_COLLATE/LC_CTYPE='C' (byte order).
@@ -18,13 +19,15 @@ condition scans on a corrupt index return wrong, non-deterministic counts while
 seq scans stay correct. Byte-order collation builds clean indexes on this data.
 
 Replaces the old two-step approach (build_db.py + add_entry_columns.py):
-no UPDATE pass, no row-version bloat, no VACUUM needed.
+the bulk load remains one pass; the later entry-status UPDATE touches only
+RELEVANT rows and is followed by ANALYZE.
 """
 import json
 import time
 
 import psycopg
 
+from entry_status import create_entry_status
 from template_types import create_template_types
 
 INPUT_PATH = "input/trimmed-wiktextract.jsonl"
@@ -78,16 +81,9 @@ with cur.copy("COPY entries (line_no, word, lang_code, pos, etymology_number, js
 conn.commit()
 print(f"Load committed. [{time.perf_counter() - t_load:.1f}s]", flush=True)
 
-# Index after load (faster than maintaining it during COPY). Non-unique:
-# the 4-field tuple has ~110K duplicate groups in this data (see OVERVIEW.md).
-t_idx = time.perf_counter()
-cur.execute("""
-    CREATE INDEX entries_natural_key
-    ON entries (word, lang_code, pos, etymology_number)
-""")
-cur.execute("ANALYZE entries")
-conn.commit()
-print(f"Index + ANALYZE done. [{time.perf_counter() - t_idx:.1f}s]", flush=True)
+# The natural-key index is created after the template registry: entry status
+# determines which rows belong in its RELEVANT-only partial index. The index
+# remains non-unique because the 4-field tuple has ~110K duplicate groups.
 
 # Languages table: one row per lang_code, name taken from json->>'lang',
 # entry_count = number of entries rows for that language. Rows with NULL
@@ -149,7 +145,14 @@ cur.execute("""
 create_template_types(cur)
 cur.execute("CREATE INDEX etymology_templates_line_no_idx ON etymology_templates (line_no)")
 cur.execute("ANALYZE etymology_templates")
+
+# Derive the binary entry flag only after the template registry is ready.
+# This also replaces any old four-column natural index with the partial one.
+t_entry_status = time.perf_counter()
+create_entry_status(cur)
+cur.execute("ANALYZE entries")
 conn.commit()
+print(f"Entry status + partial natural index done. [{time.perf_counter() - t_entry_status:.1f}s]", flush=True)
 n_types = cur.execute("SELECT COUNT(*) FROM etymology_template_types").fetchone()[0]
 n_distinct_names = cur.execute("SELECT COUNT(DISTINCT name) FROM etymology_templates").fetchone()[0]
 if n_types != n_distinct_names:
@@ -167,16 +170,28 @@ if expected_tmpl != n_tmpl:
 else:
     print(f"etymology_templates: {n_tmpl:,} rows (matches json ground truth). [{time.perf_counter() - t_tmpl:.1f}s]", flush=True)
 
-# Sanity check: index-condition scans and full scans must agree.
-# Guards against corrupt indexes (see OVERVIEW.md, "Index corruption incident").
-chk = cur.execute("""
-    SELECT (SELECT COUNT(*) FROM entries WHERE lang_code IS NOT NULL) AS via_index,
-           (SELECT COUNT(*) FILTER (WHERE lang_code IS NOT NULL) FROM entries) AS via_scan
-""").fetchone()
-if chk[0] != chk[1]:
-    print(f"WARNING: count mismatch index={chk[0]:,} seqscan={chk[1]:,} — index may be corrupt!", flush=True)
+# Sanity check: every entry flag must agree with an independent join through
+# the template registry. The partial index itself is checked separately with
+# amcheck after a build (see OVERVIEW.md, "Index corruption incident").
+status_counts = cur.execute("""
+    SELECT status, COUNT(*) FROM entries GROUP BY status ORDER BY status
+""").fetchall()
+mismatch_count = cur.execute("""
+    WITH relevant_entries AS (
+        SELECT DISTINCT t.line_no
+        FROM etymology_templates AS t
+        JOIN etymology_template_types AS tt ON tt.name = t.name
+        WHERE tt.status = 'RELEVANT'
+    )
+    SELECT COUNT(*)
+    FROM entries AS e
+    LEFT JOIN relevant_entries AS r ON r.line_no = e.line_no
+    WHERE e.status <> CASE WHEN r.line_no IS NULL THEN 'IRRELEVANT' ELSE 'RELEVANT' END
+""").fetchone()[0]
+if mismatch_count:
+    print(f"WARNING: {mismatch_count:,} entries have an incorrect status!", flush=True)
 else:
-    print(f"Sanity check OK: {chk[0]:,} rows with lang_code (all scan forms agree).", flush=True)
+    print(f"Entry status sanity check OK: {status_counts}.", flush=True)
 
 total = cur.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
 null_word = cur.execute("SELECT COUNT(*) FROM entries WHERE word IS NULL").fetchone()[0]

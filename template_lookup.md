@@ -30,6 +30,14 @@ ORDER BY line_no;
 
 `(word, lang_code, pos, etymology_number)` is not unique. Do not pick the first row arbitrarily. Use `line_no` as row identity and retain multiple matches until a target-specific POS, etymology number, or another explicit disambiguator resolves them.
 
+For a query intentionally restricted to relevant entries, add:
+
+```sql
+  AND status = 'RELEVANT'
+```
+
+`entries_natural_key` is now a **partial** index on `(word, lang_code, pos, etymology_number) WHERE status = 'RELEVANT'`; PostgreSQL can use it only when the query includes that status predicate. This is useful for relevant-source scans. Do not automatically add the filter to target resolution: a valid target can have no outgoing `RELEVANT` template and therefore be `IRRELEVANT`. Target lookups that must preserve recall need a deliberate unfiltered strategy rather than silently losing those entries.
+
 A target POS can be added only when its value is known to use the `entries.pos` vocabulary:
 
 ```sql
@@ -330,7 +338,7 @@ A concrete warning against replacing exact matches with folded ones: on line 273
 
 ## 8. Recommended implementation order
 
-1. Join `etymology_templates` to `etymology_template_types` and process only `RELEVANT` names. Exclude `RARE`, `IRRELEVANT` (including `cog` and `doublet`), and `METADATA` rows from graph-edge generation.
+1. Join `etymology_templates` to `etymology_template_types` and process only `RELEVANT` names. Exclude `RARE`, `IRRELEVANT` (including `cog` and `doublet`), and `METADATA` rows from graph-edge generation. When scanning source entries, `entries.status = 'RELEVANT'` is the equivalent entry-level prefilter and enables the partial natural-key index.
 2. Implement the fixed positional mappings for the source and component templates.
 3. Add leading-`*` candidate generation and explicit fragment handling; test the reconstruction examples above.
 4. Add `langN` overrides and the `surf` shifted layout.

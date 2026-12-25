@@ -11,15 +11,21 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~3 min)
    - Drops/recreates the DB **with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`** (see incident below)
    - One-pass Python parse + COPY of all columns (raw line → `json` JSONB)
-   - Composite index `entries_natural_key`, then `languages`, `etymology_templates`,
-     and the `etymology_template_types` registry (including the template-name FK
-     and child name index), then a sanity check comparing index-condition vs
-     full-scan counts (guards against corrupt indexes)
+   - `languages`, `etymology_templates`, and the `etymology_template_types` registry
+     (including the template-name FK and child name index)
+   - Derives `entries.status` from the registry, then builds the RELEVANT-only
+     partial `entries_natural_key` index and checks every entry flag against an
+     independent registry join
+   - Shared status/index logic is in `entry_status.py`; the guarded one-time live
+     migration is `migrate_entry_status.py` (already run, without dropping the DB)
 
 ## Schema (etygraph)
 
-- **entries**: `line_no` INTEGER PK | `word` TEXT | `lang_code` TEXT | `pos` TEXT | `etymology_number` TEXT | `json` JSONB
-  - index `entries_natural_key` ON (word, lang_code, pos, etymology_number) — non-unique
+- **entries**: `line_no` INTEGER PK | `word` TEXT | `lang_code` TEXT | `pos` TEXT | `etymology_number` TEXT | `json` JSONB | `status` TEXT NOT NULL DEFAULT 'IRRELEVANT'
+  - `status = 'RELEVANT'` iff at least one linked `etymology_templates` row joins to `etymology_template_types.status = 'RELEVANT'`; every other entry is `IRRELEVANT` (binary CHECK constraint)
+  - `entries_pkey(line_no)` remains unchanged for row identity and foreign keys
+  - partial index `entries_natural_key` ON `(word, lang_code, pos, etymology_number) WHERE status = 'RELEVANT'` — non-unique; queries must include the status predicate to use it
+  - a status-first composite index would still contain all 11.1M rows; the partial index contains only relevant rows. Neither deletes table rows, so deletion can still win for sequential scans, storage, vacuum, and cache behavior
 - **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER
   - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
 - **etymology_templates**: `line_no` INTEGER FK → entries(line_no) | `name` TEXT | `args` JSONB | `entry_count` INTEGER
@@ -55,8 +61,15 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   to GROUP BY counts for all 1,113 names (EXCEPT both directions = 0)
 - template-type registry covers 1,113/1,113 distinct names; orphan template rows = 0;
   FK and status CHECK constraints are validated; status counts match the rule above
-- 4-field lookup ~0.1 ms via `entries_natural_key`; amcheck: both entries indexes clean
-- Build sanity check prints "all scan forms agree"
+- `entries.status`: 2,671,368 RELEVANT / 8,450,163 IRRELEVANT; independent
+  `EXISTS` comparison found 0 mismatches and 0 invalid/NULL statuses
+- Filtered 4-field lookup used the partial index at 0.099 ms in one `EXPLAIN ANALYZE`
+  run; the same lookup without the status predicate used a parallel sequential scan
+  at 460 ms (illustrative single run, not a benchmark)
+- Partial natural index: 121 MB; entries heap: 4,611 MB; amcheck reported no problems
+  for either entries index and the extension was dropped afterward
+- Build sanity check now prints `Entry status sanity check OK`; the full destructive
+  rebuild has not been rerun since the entry-status change
 
 ## Index corruption incident (Dec 25) — RESOLVED
 
@@ -115,6 +128,7 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 - Build etymology graph edges from `etymology_templates` joined to
   `etymology_template_types`, processing only `RELEVANT` names and using `template_lookup.md`;
   start with exact positional lookups, then add reviewed normalization and packed-parser rules
-- The scope session can now consume the ready registry for edge/closure design; its
-  uncommitted `.vibe/SCOPE.md` is owned by that session and must not be overwritten here
+- Scope decisions are in `.vibe/SCOPE.md` (committed at `73d0803`); coordinate before
+  changing shared schema or documentation. Graph-source scans can use
+  `entries.status = 'RELEVANT'` with the partial index; target recall needs separate review
 - Flask webapp for exploration
