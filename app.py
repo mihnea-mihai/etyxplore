@@ -1,0 +1,228 @@
+"""etyxplore web UI — minimalistic Flask/Jinja/HTMX/Bootstrap frontend for the etygraph DB.
+
+Run:  python app.py                     (serves http://127.0.0.1:5000)
+DSN:  ETYGRAPH_DSN env var, default "dbname=etygraph user=postgres" (local trust auth)
+
+Pages:
+  /               search form: global word lookup (RELEVANT entries only), single
+                  language picker, languages-of-interest multiselect (cookie "loi")
+  /entry          permalink page. Natural-key lookup (?word=..&lang=..&pos=..&etym=..,
+                  any subset; RELEVANT only) disambiguates when >1 entry matches;
+                  &line=<line_no> fetches one exact row (any status) and wins over
+                  the other params. Entry details only — graph view comes later.
+  /api/words      HTMX fragment: word prefix suggestions (RELEVANT only, global)
+  /api/languages  HTMX fragment: language options ordered by entry_count DESC
+
+Lookup performance: word prefix search uses a byte-range (word >= p AND word < succ(p))
+that the partial index entries_natural_key ... WHERE status='RELEVANT' serves as an
+index-only scan (~0.2 ms). succ(p) increments the last non-U+10FFFF code point —
+UTF-8 preserves code-point order, so the range exactly captures "starts with p"
+under the DB's C collation (same rewrite PostgreSQL does for LIKE 'p%').
+"""
+
+import json
+import os
+
+import psycopg
+from flask import Flask, g, redirect, render_template, request, url_for
+from psycopg.rows import dict_row
+
+app = Flask(__name__)
+
+DSN = os.environ.get("ETYGRAPH_DSN", "dbname=etygraph user=postgres")
+MIN_WORD_PREFIX = 2
+WORD_LIMIT = 20
+LANG_LIMIT = 20
+DISAMBIG_LIMIT = 50
+LOI_COOKIE = "loi"
+
+
+def db():
+    if "db" not in g:
+        g.db = psycopg.connect(DSN, row_factory=dict_row)
+    return g.db
+
+
+@app.teardown_appcontext
+def close_db(_exc):
+    conn = g.pop("db", None)
+    if conn is not None:
+        conn.close()
+
+
+def prefix_successor(prefix):
+    """Upper bound of the byte-range of all strings starting with `prefix`.
+
+    Increments the last code point that is not U+10FFFF, dropping any trailing
+    U+10FFFFs; returns None when no upper bound exists (all chars U+10FFFF).
+    """
+    chars = list(prefix)
+    for i in range(len(chars) - 1, -1, -1):
+        if ord(chars[i]) < 0x10FFFF:
+            chars[i] = chr(ord(chars[i]) + 1)
+            return "".join(chars[: i + 1])
+    return None
+
+
+def entry_url(**fields):
+    """URL for /entry with only the non-empty fields (None/"" are dropped)."""
+    return url_for("entry", **{k: v for k, v in fields.items() if v not in (None, "")})
+
+
+@app.get("/")
+def index():
+    codes = [c for c in request.cookies.get(LOI_COOKIE, "").split(",") if c]
+    loi_langs = []
+    if codes:
+        with db().cursor() as cur:
+            cur.execute("SELECT code, name FROM languages WHERE code = ANY(%s)", (codes,))
+            by_code = {row["code"]: row for row in cur.fetchall()}
+        loi_langs = [by_code[c] for c in codes if c in by_code]  # keep cookie order
+    return render_template("index.html", loi_langs=loi_langs, min_prefix=MIN_WORD_PREFIX)
+
+
+@app.get("/api/words")
+def api_words():
+    prefix = request.args.get("word", "").strip()
+    if len(prefix) < MIN_WORD_PREFIX:
+        return ""
+    sql = ("SELECT word, COUNT(*) AS n FROM entries "
+           "WHERE status = 'RELEVANT' AND word >= %s")
+    params = [prefix]
+    hi = prefix_successor(prefix)
+    if hi is not None:
+        sql += " AND word < %s"
+        params.append(hi)
+    sql += " GROUP BY word ORDER BY word LIMIT %s"
+    params.append(WORD_LIMIT)
+    with db().cursor() as cur:
+        cur.execute(sql, params)
+        words = cur.fetchall()
+    if not words:
+        return ""
+    return render_template("_word_options.html", words=words)
+
+
+@app.get("/api/languages")
+def api_languages():
+    q = request.args.get("q", "").strip()
+    mode = request.args.get("mode", "single")
+    action = "pickLang" if mode == "single" else "addLoi"
+    with db().cursor() as cur:
+        cur.execute(
+            """SELECT code, name, entry_count FROM languages
+               WHERE %s = '' OR strpos(lower(name), lower(%s)) > 0
+                          OR strpos(lower(code), lower(%s)) > 0
+               ORDER BY entry_count DESC, code
+               LIMIT %s""",
+            (q, q, q, LANG_LIMIT),
+        )
+        langs = cur.fetchall()
+    if not langs:
+        return ""
+    return render_template("_language_options.html", langs=langs, action=action)
+
+
+def render_entry(row):
+    data = row["json"] or {}
+    permalink = url_for(
+        "entry", _external=True,
+        **{k: v for k, v in {
+            "word": row["word"], "lang": row["lang_code"], "pos": row["pos"],
+            "etym": row["etymology_number"], "line": row["line_no"],
+        }.items() if v not in (None, "")},
+    )
+    return render_template(
+        "entry.html",
+        e=row,
+        senses=data.get("senses", []),
+        templates=data.get("etymology_templates", []),
+        permalink=permalink,
+        raw_json=json.dumps(data, ensure_ascii=False, indent=2),
+    )
+
+
+def fetch_entry_by_line(line_no):
+    with db().cursor() as cur:
+        cur.execute(
+            """SELECT e.line_no, e.word, e.lang_code, e.pos, e.etymology_number,
+                      e.status, e.json, l.name AS lang_name
+               FROM entries e LEFT JOIN languages l ON l.code = e.lang_code
+               WHERE e.line_no = %s""",
+            (line_no,),
+        )
+        return cur.fetchone()
+
+
+@app.get("/entry")
+def entry():
+    line = request.args.get("line", "").strip()
+    word = request.args.get("word", "").strip()
+    lang = request.args.get("lang", "").strip()
+    pos = request.args.get("pos", "").strip()
+    etym = request.args.get("etym", "").strip()
+
+    # Exact row identity wins over the natural-key params.
+    if line:
+        row = fetch_entry_by_line(int(line)) if line.isdigit() else None
+        if row is None:
+            return render_template("lookup.html", word=word or f"line {line}",
+                                   lang_name=None, rows=[], total=0, not_found=True)
+        return render_entry(row)
+
+    if not word:
+        return redirect(url_for("index"))
+
+    conditions = ["e.status = 'RELEVANT'", "e.word = %s"]
+    params = [word]
+    if lang:
+        conditions.append("e.lang_code = %s")
+        params.append(lang)
+    if pos:
+        conditions.append("e.pos = %s")
+        params.append(pos)
+    if etym:
+        conditions.append("e.etymology_number = %s")
+        params.append(etym)
+    where = " AND ".join(conditions)
+
+    lang_name = None
+    with db().cursor() as cur:
+        if lang:
+            cur.execute("SELECT name FROM languages WHERE code = %s", (lang,))
+            r = cur.fetchone()
+            lang_name = r["name"] if r else None
+        cur.execute(
+            f"""SELECT e.line_no, e.word, e.lang_code, e.pos, e.etymology_number,
+                       l.name AS lang_name,
+                       e.json -> 'senses' -> 0 -> 'glosses' -> 0 AS first_gloss
+                FROM entries e LEFT JOIN languages l ON l.code = e.lang_code
+                WHERE {where}
+                ORDER BY l.entry_count DESC NULLS LAST, e.pos,
+                         e.etymology_number NULLS LAST, e.line_no
+                LIMIT {DISAMBIG_LIMIT + 1}""",
+            params,
+        )
+        rows = cur.fetchall()
+        total = 0
+        if len(rows) > 1:
+            cur.execute(f"SELECT COUNT(*) AS n FROM entries e WHERE {where}", params)
+            total = cur.fetchone()["n"]
+
+    if not rows:
+        return render_template("lookup.html", word=word, lang_name=lang_name,
+                               rows=[], total=0, not_found=True)
+    if len(rows) == 1:
+        return render_entry(fetch_entry_by_line(rows[0]["line_no"]))
+
+    shown = rows[:DISAMBIG_LIMIT]
+    for r in shown:
+        r["url"] = entry_url(word=r["word"], lang=r["lang_code"], pos=r["pos"],
+                             etym=r["etymology_number"], line=r["line_no"])
+    return render_template("lookup.html", word=word, lang_name=lang_name,
+                           rows=shown, total=total, not_found=False)
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)),
+            debug=os.environ.get("FLASK_DEBUG") == "1")

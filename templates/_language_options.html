@@ -1,0 +1,11 @@
+{%- if langs -%}
+<div class="list-group shadow">
+  {%- for l in langs %}
+  <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+          data-code="{{ l.code }}" data-name="{{ l.name }}" onclick="{{ action }}(this)">
+    <span>{{ l.name }} <span class="text-muted small">{{ l.code }}</span></span>
+    <span class="text-muted small ms-2">{{ "{:,}".format(l.entry_count) }}</span>
+  </button>
+  {%- endfor %}
+</div>
+{%- endif -%}

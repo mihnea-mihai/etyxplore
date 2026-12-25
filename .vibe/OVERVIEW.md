@@ -171,3 +171,38 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   or documentation. Graph-source scans can use `entries.status = 'RELEVANT'` with
   the partial index; target recall needs separate review.
 - Flask webapp for exploration
+
+## Webapp (Dec 25 — `app.py`, `templates/`, `static/app.js`)
+
+- Run: `python app.py` → http://127.0.0.1:5000 (DSN env `ETYGRAPH_DSN`, default
+  `dbname=etygraph user=postgres`). Flask dev server; use gunicorn on the VPS later.
+- `/` search page: global word combobox (HTMX, 1 s debounce, min 2 chars), single
+  language picker, languages-of-interest multiselect persisted in cookie `loi`
+  (server renders chips from the cookie; `static/app.js` manages add/remove).
+- Word lookup is **RELEVANT-only, all languages** (user decision): byte-range
+  `word >= p AND word < succ(p)` where succ increments the last non-U+10FFFF code
+  point (UTF-8 preserves code-point order → exact under C collation, same rewrite
+  as LIKE 'p%') → index-only scan on partial `entries_natural_key`, ~0.2 ms.
+  Suggestions = distinct words + RELEVANT entry count, byte order (an exact word
+  sorts first in its own range).
+- `/api/languages`: substring filter on name/code, ordered `entry_count DESC`,
+  top 20 (5,162 rows — trivial scan). Same fragment serves both pickers
+  (`mode=single|multi` switches the onclick action).
+- `/entry` permalink: natural key `?word=&lang=&pos=&etym=` (any subset,
+  RELEVANT only) → 0 matches = not-found page, 1 = details, >1 = disambiguation
+  table (language/POS/etym/first gloss, cap 50 + total count). Option links carry
+  the full natural key **plus `line`** — `line` wins over other params and fetches
+  any status — required because ~110k natural-key groups are duplicated
+  (e.g. تنصر/ar/verb/1 ×7, verified). Details page shows a canonical permalink
+  box (absolute URL, natural key + line).
+- Entry details: word, language, POS/etym/status/line badges, sense glosses,
+  etymology-templates table and raw JSON (all from `json`). No graph yet.
+- Stack: Bootstrap 5.3.3 + htmx 2.0.4 via pinned jsDelivr CDN; psycopg3 dict_row,
+  one connection per request. Verified via curl: disambiguation, true duplicates,
+  Unicode (percent-encode test URLs — Git Bash mangles non-ASCII args to native
+  programs via cp1252), cookie chips, not-found, redirects, CDN URLs 200.
+- Known limits: `loi` cookie ~4 KB (keep the list small); no index on `word`
+  alone, so including IRRELEVANT entries in lookups would seq-scan 11.1M rows —
+  add an index after the edges build if ever needed. No browser panel available
+  in this environment: htmx client behavior verified statically + via endpoints,
+  not by clicking.

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="card shadow-sm">
+  <div class="card-body">
+    <form id="search-form" method="get" action="{{ url_for('entry') }}">
+      <div class="mb-3 lookup">
+        <label for="word-input" class="form-label">Word</label>
+        <input id="word-input" class="form-control" name="word" autocomplete="off" spellcheck="false"
+               placeholder="type at least {{ min_prefix }} letters…"
+               hx-get="{{ url_for('api_words') }}"
+               hx-trigger="input changed delay:1s"
+               hx-target="#word-dropdown" hx-swap="innerHTML">
+        <div id="word-dropdown" class="lookup-dropdown"></div>
+      </div>
+      <input type="hidden" name="lang" id="lang-code">
+      <button type="submit" class="btn btn-primary">Search</button>
+    </form>
+
+    <hr>
+
+    <div class="mb-3 lookup">
+      <label for="lang-filter" class="form-label">Language</label>
+      <input id="lang-filter" class="form-control" name="q" autocomplete="off"
+             placeholder="filter languages (ordered by entry count)…"
+             hx-get="{{ url_for('api_languages') }}" hx-vals='{"mode": "single"}'
+             hx-trigger="focus, input changed delay:300ms"
+             hx-target="#lang-dropdown" hx-swap="innerHTML">
+      <div id="lang-dropdown" class="lookup-dropdown"></div>
+      <div id="lang-selected" class="mt-2"></div>
+    </div>
+
+    <div class="lookup">
+      <label for="loi-filter" class="form-label">Languages of interest</label>
+      <input id="loi-filter" class="form-control" name="q" autocomplete="off"
+             placeholder="add languages you know…"
+             hx-get="{{ url_for('api_languages') }}" hx-vals='{"mode": "multi"}'
+             hx-trigger="focus, input changed delay:300ms"
+             hx-target="#loi-dropdown" hx-swap="innerHTML">
+      <div id="loi-dropdown" class="lookup-dropdown"></div>
+      <div id="loi-chips" class="d-flex flex-wrap gap-1 mt-2">
+        {% for l in loi_langs %}
+        <span class="badge text-bg-secondary d-inline-flex align-items-center" data-code="{{ l.code }}">
+          {{ l.name }} ({{ l.code }})
+          <button type="button" class="btn-close btn-close-white ms-1" style="font-size: .55rem;"
+                  onclick="removeLoi('{{ l.code }}')" aria-label="Remove"></button>
+        </span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+<p class="text-muted small mt-3">
+  Word suggestions cover RELEVANT entries (those with etymology templates) across all languages.
+  Languages of interest are remembered in a cookie in this browser.
+</p>
+{% endblock %}

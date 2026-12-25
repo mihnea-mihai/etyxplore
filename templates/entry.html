@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}{{ e.word }} — etyxplore{% endblock %}
+{% block content %}
+<h1 class="h3 mb-1">{{ e.word }}</h1>
+<p class="text-muted">
+  {{ e.lang_name or e.lang_code }}{% if e.lang_name %} ({{ e.lang_code }}){% endif %}
+</p>
+<div class="mb-4 d-flex flex-wrap gap-1">
+  <span class="badge text-bg-primary">{{ e.pos or "no pos" }}</span>
+  {% if e.etymology_number %}<span class="badge text-bg-secondary">etymology {{ e.etymology_number }}</span>{% endif %}
+  <span class="badge {{ "text-bg-success" if e.status == "RELEVANT" else "text-bg-secondary" }}">{{ e.status }}</span>
+  <span class="badge text-bg-light border">line {{ e.line_no }}</span>
+</div>
+
+{% if senses %}
+<h2 class="h5">Senses</h2>
+<ol class="list-group list-group-numbered mb-4">
+  {% for sense in senses %}
+  <li class="list-group-item">
+    {% for g in sense.get("glosses", []) %}{{ g }}{% if not loop.last %}<br>{% endif %}{% endfor %}
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}
+
+{% if templates %}
+<h2 class="h5">Etymology templates</h2>
+<table class="table table-sm table-bordered bg-white mb-4">
+  <thead><tr><th style="width: 12rem;">Template</th><th>Arguments</th></tr></thead>
+  <tbody>
+    {% for t in templates %}
+    <tr>
+      <td><code>{{ t.name }}</code></td>
+      <td>{% for k, v in t.args.items() %}<span class="text-muted">{{ k }}</span>={{ v }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<h2 class="h5">Permalink</h2>
+<input class="form-control mb-4" readonly value="{{ permalink }}" onclick="this.select()" aria-label="Permalink">
+
+<details class="mb-4">
+  <summary class="text-muted">Raw JSON</summary>
+  <pre class="border rounded p-2 bg-white small mt-2" style="white-space: pre-wrap;">{{ raw_json }}</pre>
+</details>
+
+<a href="{{ url_for('index') }}" class="btn btn-outline-secondary btn-sm">← New search</a>
+{% endblock %}

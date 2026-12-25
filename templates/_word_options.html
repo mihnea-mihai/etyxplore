@@ -1,0 +1,11 @@
+{%- if words -%}
+<div class="list-group shadow">
+  {%- for w in words %}
+  <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+          data-word="{{ w.word }}" onclick="pickWord(this)">
+    <span class="text-truncate">{{ w.word }}</span>
+    <span class="badge text-bg-light border ms-2">{{ w.n }}</span>
+  </button>
+  {%- endfor %}
+</div>
+{%- endif -%}
