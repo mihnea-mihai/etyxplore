@@ -2,54 +2,69 @@
 
 Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
-## Pipeline (current state)
+## Pipeline
 
 1. **`input/wiktextract.jsonl`** — raw wiktextract dump (25 GB, 11,121,531 lines). Gitignored.
-2. **`trim_wiktextract.py`** → **`input/trimmed-wiktextract.jsonl`** (2.1 GB)
-   - Keeps only: `word`, `lang_code`, `pos`, `etymology_number`,
+2. **`trim_wiktextract.py`** → **`input/trimmed-wiktextract.jsonl`** (~2.3 GB, ~7 min)
+   - Keeps: `word`, `lang_code`, `lang`, `pos`, `etymology_number`,
      `senses` (first 3, `glosses` only), `etymology_templates` (no `expansion`)
-3. **`build_db.py`** → **PostgreSQL database `etygraph`** — single script, one pass:
-   - Drops and recreates the DB (`DROP DATABASE ... WITH (FORCE)`)
-   - Creates `entries` with all 6 columns from the start
-   - Parses each line in Python (`json.loads`), extracts the 4 query columns,
-     COPYs everything in one pass (raw line text → `json` JSONB column)
-   - Builds composite index + ANALYZE after the load
-   - Measured (Dec 25): **total 136 s** = drop/create 0.8 s + load 61 s (~180K rows/s)
-     + index/ANALYZE 48 s. Replaces the old two-step approach (COPY then batched
-     UPDATE, ~1 h+ and 2x table bloat). `add_entry_columns.py` was merged in and deleted.
+3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~110 s)
+   - Drops/recreates the DB **with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`** (see incident below)
+   - One-pass Python parse + COPY of all columns (raw line → `json` JSONB)
+   - Composite index `entries_natural_key`, then `languages` table, then a sanity check
+     comparing index-condition vs full-scan counts (guards against corrupt indexes)
 
-## entries table (schema)
+## Schema (etygraph)
 
-| Column | Type | Notes |
-|---|---|---|
-| `line_no` | INTEGER PK | 1-based line number in the JSONL |
-| `word` | TEXT | NULL on 50,133 hard-redirect stubs (`{"pos": "hard-redirect"}`) |
-| `lang_code` | TEXT | e.g. `en`, `ar`, `gem-pro` |
-| `pos` | TEXT | e.g. `noun`, `verb`, `hard-redirect` |
-| `etymology_number` | TEXT | Often NULL (no etymology section) |
-| `json` | JSONB | Full trimmed entry (senses, etymology_templates) |
+- **entries**: `line_no` INTEGER PK | `word` TEXT | `lang_code` TEXT | `pos` TEXT | `etymology_number` TEXT | `json` JSONB
+  - index `entries_natural_key` ON (word, lang_code, pos, etymology_number) — non-unique
+- **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER
+  - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
 
-Index: `entries_natural_key` btree on `(word, lang_code, pos, etymology_number)` — **non-unique** (see below). Prefix lookups (word+lang, word+lang+pos) also use it. Full 4-field lookup measured at ~0.09 ms.
+## Verified ground truth (Dec 25 — file == DB, all query forms agree)
 
-Verified after rebuild: 11,121,531 rows; 50,133 NULL word; **0 mismatches** between
-Python-extracted columns and `json->>...` across the whole table
-(`IS DISTINCT FROM` check). DB size 3.9 GB (old UPDATE-bloated DB was 7.0 GB).
+- 11,121,531 entries; 11,071,398 with word/lang_code; 50,133 hard-redirect stubs (`{"pos": "hard-redirect"}` only)
+- en: 1,499,161 entries; 5,162 languages; top: en 1,499,161, la 893,463, es 814,137, it 624,122
+- 4-field lookup ~0.1 ms via `entries_natural_key`; amcheck: both indexes clean
+- Build sanity check prints "all scan forms agree"
 
-## Data findings (important for graph design)
+## Index corruption incident (Dec 25) — RESOLVED
 
-- **The 4-field tuple is NOT unique**: ~109,791 duplicate groups. Most are homograph entries with NULL `etymology_number` (e.g. same Egyptian noun ×15, Chinese character ×9). Some are true duplicates even with etymology_number set (e.g. `(وجه, ar, verb, 1)` at line_no 550503 AND 550504, consecutive lines).
-- **Consequence**: use `line_no` as row identity, not the natural key. Expect multiple rows per (word, lang, pos, etym) lookup.
-- 50,133 rows are `hard-redirect` stubs with no word/lang_code — decide whether to keep or filter them for graph building.
+- **Symptom**: `lang_code` column counts via index-condition scans returned wrong, non-deterministic
+  values (nn 11,071,204 / 11,071,017, en drifting 1,498,9xx–1,499,140) while seq scans and
+  json-expression queries were correct; row-wise `IS DISTINCT FROM` column-vs-json = 0. Mutually
+  inconsistent reads.
+- **Root cause**: DB was created with the Windows locale collation (`English_United States.1252`),
+  which mis-orders multilingual (CJK) word values (offending rows: 腦/腫, ja, line_no 107674/107695).
+  Btree on (word, ...) deterministically violated the order invariant (amcheck:
+  "item order invariant violated", same tids every build, serial and parallel). Index-condition
+  scans binary-search the mis-ordered index → wrong/flapping counts; full index scans, seq scans
+  and json-expression queries stayed correct. No external writer was involved.
+- **Fix**: `build_db.py` now creates the DB with `LC_COLLATE 'C' LC_CTYPE 'C'` (byte order).
+  Rebuilt DB: amcheck clean, all query forms agree with file ground truth. A `COLLATE "C"`
+  composite index was verified clean on this data before adopting the fix.
+- **Lesson**: never build btree indexes on multilingual text under Windows NLS collations —
+  use C (byte order) or a consistent ICU collation. Verify with amcheck after builds on this dataset.
+  Heavy seq scans after checkpoints also cause WAL storms (hint-bit full-page writes) — normal.
+
+## Data findings
+
+- (word, lang_code, pos, etymology_number) is **NOT unique**: ~109,791 duplicate groups (mostly
+  NULL-`etymology_number` homographs; some true duplicates, e.g. (وجه, ar, verb, 1) at line_no
+  550503 and 550504). **Use `line_no` as row identity.**
+- 50,133 hard-redirect stubs have no word/lang — excluded from languages tallies
+  (SUM(entry_count) = 11,071,398 ≠ total rows).
 
 ## Key facts
 
-- PostgreSQL 19 on Windows, service `postgresql-x64-19`; auth: `psql -U postgres` (local trust, no password)
-- Python driver: psycopg3 (3.3.10); Windows console is cp1252 — use `PYTHONIOENCODING=utf-8` when printing non-ASCII
-- A separate `etygraph_lite` DB (~8.6 MB) also exists on the server; leftover from a deleted session, not part of this pipeline — don't drop it without asking
-- Input data gitignored; `.gitignore` has an uncommitted user change (don't stage it blindly)
-- Monitor COPY progress live: `SELECT tuples_processed FROM pg_stat_progress_copy;`
+- PostgreSQL 19, service `postgresql-x64-19`, `-D "D:\PSQL DBs"`, port 5432; auth: `psql -U postgres` (local trust, no password)
+- Python driver psycopg3 3.3.10; Windows console is cp1252 → use `PYTHONIOENCODING=utf-8` for non-ASCII output
+- Git Bash `/tmp` is NOT shared with native Windows Python — use project-relative paths for file handoffs
+- `etygraph_lite` DB also exists on the server; not part of this pipeline
+- OneDrive is running on this machine; D: is fixed NTFS (checked: no on-demand markers on data files)
+- VS Code (Pylance) is typically open on this machine
 
 ## Next steps (inferred)
 
 - Build etymology graph edges from `etymology_templates`
-- Flask webapp for exploration (mentioned in earlier commit history)
+- Flask webapp for exploration

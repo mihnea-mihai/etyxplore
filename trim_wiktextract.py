@@ -31,7 +31,7 @@ def trim_etymology_templates(templates):
 def trim_line(line):
     obj = json.loads(line)
     result = {}
-    for key in ("word", "lang_code", "pos", "etymology_number"):
+    for key in ("word", "lang_code", "lang", "pos", "etymology_number"):
         if key in obj:
             result[key] = obj[key]
     if "senses" in obj:

@@ -2,8 +2,16 @@
 
 Parses each line in Python, extracts word/lang_code/pos/etymology_number into
 dedicated columns, and COPYs everything (plus the raw line as json JSONB) in a
-single pass. The composite index is built after the load. Drops and recreates
+single pass. The composite index is built after the load, then a languages
+table (name, code, entry_count) is populated from entries. Drops and recreates
 the database first.
+
+COLLATION: the database is created with LC_COLLATE/LC_CTYPE='C' (byte order).
+The Windows locale collation (English_United States.1252) mis-orders
+multilingual (CJK) word values, which deterministically corrupts btree indexes
+on `word` (verified with amcheck: "item order invariant violated"). Index
+condition scans on a corrupt index return wrong, non-deterministic counts while
+seq scans stay correct. Byte-order collation builds clean indexes on this data.
 
 Replaces the old two-step approach (build_db.py + add_entry_columns.py):
 no UPDATE pass, no row-version bloat, no VACUUM needed.
@@ -19,11 +27,13 @@ PROGRESS_EVERY = 500_000
 
 t0 = time.perf_counter()
 
-# Drop and recreate the database (FORCE terminates any lingering connections)
+# Drop and recreate the database (FORCE terminates any lingering connections).
+# C collation: see module docstring — Windows locale collation corrupts
+# btree indexes on multilingual word data.
 with psycopg.connect(dbname="postgres", user="postgres", autocommit=True) as conn:
     conn.execute(f"DROP DATABASE IF EXISTS {DB_NAME} WITH (FORCE)")
-    conn.execute(f"CREATE DATABASE {DB_NAME}")
-print(f"Database '{DB_NAME}' dropped and recreated. [{time.perf_counter() - t0:.1f}s]", flush=True)
+    conn.execute(f"CREATE DATABASE {DB_NAME} WITH TEMPLATE template0 ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'")
+print(f"Database '{DB_NAME}' dropped and recreated (C collation). [{time.perf_counter() - t0:.1f}s]", flush=True)
 
 conn = psycopg.connect(dbname=DB_NAME, user="postgres", autocommit=False)
 cur = conn.cursor()
@@ -72,6 +82,40 @@ cur.execute("""
 cur.execute("ANALYZE entries")
 conn.commit()
 print(f"Index + ANALYZE done. [{time.perf_counter() - t_idx:.1f}s]", flush=True)
+
+# Languages table: one row per lang_code, name taken from json->>'lang',
+# entry_count = number of entries rows for that language. Rows with NULL
+# lang_code (hard-redirect stubs) are not attributable to any language.
+t_lang = time.perf_counter()
+cur.execute("""
+    CREATE TABLE languages (
+        name TEXT,
+        code TEXT PRIMARY KEY,
+        entry_count INTEGER NOT NULL
+    )
+""")
+cur.execute("""
+    INSERT INTO languages (name, code, entry_count)
+    SELECT MAX(json->>'lang'), lang_code, COUNT(*)
+    FROM entries
+    WHERE lang_code IS NOT NULL
+    GROUP BY lang_code
+""")
+conn.commit()
+n_lang = cur.execute("SELECT COUNT(*) FROM languages").fetchone()[0]
+sum_lang = cur.execute("SELECT SUM(entry_count) FROM languages").fetchone()[0]
+print(f"Languages: {n_lang:,} rows, {sum_lang:,} entries tallied. [{time.perf_counter() - t_lang:.1f}s]", flush=True)
+
+# Sanity check: index-condition scans and full scans must agree.
+# Guards against corrupt indexes (see OVERVIEW.md, "Index corruption incident").
+chk = cur.execute("""
+    SELECT (SELECT COUNT(*) FROM entries WHERE lang_code IS NOT NULL) AS via_index,
+           (SELECT COUNT(*) FILTER (WHERE lang_code IS NOT NULL) FROM entries) AS via_scan
+""").fetchone()
+if chk[0] != chk[1]:
+    print(f"WARNING: count mismatch index={chk[0]:,} seqscan={chk[1]:,} — index may be corrupt!", flush=True)
+else:
+    print(f"Sanity check OK: {chk[0]:,} rows with lang_code (all scan forms agree).", flush=True)
 
 total = cur.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
 null_word = cur.execute("SELECT COUNT(*) FROM entries WHERE word IS NULL").fetchone()[0]
