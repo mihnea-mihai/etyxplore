@@ -343,6 +343,7 @@ class EntryLookup:
     def __init__(self, diacritic_codes: frozenset[str] = frozenset()):
         self.data: dict[tuple[str, str], list[tuple]] = {}
         self.diacritic_codes = diacritic_codes
+        self.ambiguous_count = 0  # refs that matched multiple entries and could not be disambiguated
 
     def add(self, lang_code: str, word: str, line_no: int, pos: str,
             etym_num: str, glosses: list):
@@ -355,6 +356,13 @@ class EntryLookup:
         return self.data.get((lang_code, word), [])
 
     def resolve(self, ref: Ref, source_pos: str = "") -> list[tuple[int, str]]:
+        """Resolve a reference to entry line_nos.
+
+        Returns a list of (line_no, match_type) tuples. When the reference
+        is ambiguous (multiple candidates remain after all disambiguation
+        attempts), returns an empty list and increments ambiguous_count —
+        NO edges are created for ambiguous references.
+        """
         # Try exact + reconstruction variants first
         for variant in try_reconstruction_variants(ref.word):
             matches = self.get(ref.lang_code, variant)
@@ -367,12 +375,12 @@ class EntryLookup:
                 return [(matches[0][0], match_type)]
 
             disambiguated = self._disambiguate(matches, ref, source_pos)
-            if disambiguated:
-                if len(disambiguated) == 1:
-                    return [(disambiguated[0][0], match_type)]
-                return [(m[0], match_type + "_ambiguous") for m in disambiguated]
+            if disambiguated and len(disambiguated) == 1:
+                return [(disambiguated[0][0], match_type)]
 
-            return [(m[0], match_type + "_ambiguous") for m in matches]
+            # Still ambiguous: no edges created
+            self.ambiguous_count += 1
+            return []
 
         # Exact missed: try diacritic-folded fallback for flagged languages
         if ref.lang_code in self.diacritic_codes:
@@ -391,12 +399,12 @@ class EntryLookup:
                         return [(matches[0][0], match_type)]
 
                     disambiguated = self._disambiguate(matches, ref, source_pos)
-                    if disambiguated:
-                        if len(disambiguated) == 1:
-                            return [(disambiguated[0][0], match_type)]
-                        return [(m[0], match_type + "_ambiguous") for m in disambiguated]
+                    if disambiguated and len(disambiguated) == 1:
+                        return [(disambiguated[0][0], match_type)]
 
-                    return [(m[0], match_type + "_ambiguous") for m in matches]
+                    # Still ambiguous: no edges created
+                    self.ambiguous_count += 1
+                    return []
 
         return []
 
@@ -595,24 +603,6 @@ def build_edges():
           f"[{time.perf_counter()-t2b:.1f}s]", flush=True)
 
     # ------------------------------------------------------------------
-    # Pass 2: stream templates (client-side cursor), resolve, batch insert
-    # ------------------------------------------------------------------
-    t3 = time.perf_counter()
-    print("Pass 2: resolving and inserting edges...", flush=True)
-
-    edges_inserted = 0
-    unresolved = 0
-    ambiguous = 0
-    processed = 0
-
-    insert_sql = """
-        INSERT INTO edges (source_line_no, target_line_no, template_name,
-                           relation, role, match_type, raw_args,
-                           raw_target_lang, raw_target_word)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """
-
-    # ------------------------------------------------------------------
     # Pass 2: stream templates, resolve, batch insert
     # Use TWO connections: one for the server-side cursor (read, no commits)
     # and one for INSERT writes (periodic commits). Committing on the read
@@ -623,7 +613,6 @@ def build_edges():
 
     edges_inserted = 0
     unresolved = 0
-    ambiguous = 0
     processed = 0
 
     write_conn = psycopg.connect(dbname=DB_NAME, user="postgres", autocommit=False)
@@ -658,12 +647,15 @@ def build_edges():
 
                 resolved = lookup.resolve(ref, source_pos)
                 if not resolved:
+                    # Either unresolved (no match) or ambiguous (multiple matches,
+                    # disambiguation failed). Ambiguous refs are counted inside
+                    # lookup.resolve() via lookup.ambiguous_count.
+                    # We can't distinguish here without extra return values,
+                    # so unresolved count includes both. See final summary.
                     unresolved += 1
                     continue
 
                 for target_line_no, match_type in resolved:
-                    if "ambiguous" in match_type:
-                        ambiguous += 1
                     if target_line_no == line_no:
                         continue
                     batch.append((
@@ -688,7 +680,8 @@ def build_edges():
             if processed % PROGRESS_EVERY == 0:
                 elapsed = time.perf_counter() - t3
                 print(f"  {processed:,} templates, {edges_inserted:,} edges, "
-                      f"{unresolved:,} unresolved, {ambiguous:,} ambiguous "
+                      f"{unresolved:,} unresolved/ambiguous, "
+                      f"{lookup.ambiguous_count:,} ambiguous "
                       f"[{elapsed:.1f}s]", flush=True)
 
         # Final flush
@@ -706,8 +699,8 @@ def build_edges():
     print(f"\n=== Done ===", flush=True)
     print(f"  Templates processed: {processed:,}", flush=True)
     print(f"  Edges inserted: {edges_inserted:,}", flush=True)
-    print(f"  Unresolved refs: {unresolved:,}", flush=True)
-    print(f"  Ambiguous refs: {ambiguous:,}", flush=True)
+    print(f"  Unresolved refs (no match at all): {unresolved - lookup.ambiguous_count:,}", flush=True)
+    print(f"  Ambiguous refs (multiple matches, no edges created): {lookup.ambiguous_count:,}", flush=True)
     print(f"  Total time: {elapsed:.1f}s", flush=True)
 
 
