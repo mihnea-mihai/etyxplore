@@ -2,7 +2,8 @@
 
 Parses each line in Python, extracts word/lang_code/pos/etymology_number into
 dedicated columns, and COPYs everything (plus the raw line as json JSONB) in a
-single pass. A languages table (name, code, entry_count), an
+single pass. A languages table (name, code, entry_count, diacritic_stripping
+flag for the curated fold-fallback subset), an
 etymology_templates table (one row per template object in each entry's json,
 FK to entries.line_no, with a denormalized entry_count per template name), and
 the etymology_template_types registry (one status per distinct name, parent of
@@ -29,6 +30,7 @@ import psycopg
 
 from entry_status import create_entry_status
 from template_types import create_template_types
+from diacritic_languages import apply_diacritic_flags
 
 INPUT_PATH = "input/trimmed-wiktextract.jsonl"
 DB_NAME = "etygraph"
@@ -88,12 +90,17 @@ print(f"Load committed. [{time.perf_counter() - t_load:.1f}s]", flush=True)
 # Languages table: one row per lang_code, name taken from json->>'lang',
 # entry_count = number of entries rows for that language. Rows with NULL
 # lang_code (hard-redirect stubs) are not attributable to any language.
+# diacritic_stripping flags the hand-reviewed subset of languages where an
+# NFD combining-mark fold is a useful fallback spelling candidate (see
+# diacritic_languages.py and template_lookup.md section 7); it defaults to
+# FALSE and is set per curated code below.
 t_lang = time.perf_counter()
 cur.execute("""
     CREATE TABLE languages (
         name TEXT,
         code TEXT PRIMARY KEY,
-        entry_count INTEGER NOT NULL
+        entry_count INTEGER NOT NULL,
+        diacritic_stripping BOOLEAN NOT NULL DEFAULT FALSE
     )
 """)
 cur.execute("""
@@ -103,10 +110,14 @@ cur.execute("""
     WHERE lang_code IS NOT NULL
     GROUP BY lang_code
 """)
+n_flagged, missing_codes = apply_diacritic_flags(cur)
 conn.commit()
 n_lang = cur.execute("SELECT COUNT(*) FROM languages").fetchone()[0]
 sum_lang = cur.execute("SELECT SUM(entry_count) FROM languages").fetchone()[0]
 print(f"Languages: {n_lang:,} rows, {sum_lang:,} entries tallied. [{time.perf_counter() - t_lang:.1f}s]", flush=True)
+print(f"diacritic_stripping=TRUE on {n_flagged} languages.", flush=True)
+if missing_codes:
+    print(f"WARNING: curated diacritic codes with no languages row: {missing_codes}", flush=True)
 
 # etymology_templates table: one row per object in each entry's
 # json->'etymology_templates' array (name -> TEXT, args -> JSONB), FK to

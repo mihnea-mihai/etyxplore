@@ -26,8 +26,16 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   - `entries_pkey(line_no)` remains unchanged for row identity and foreign keys
   - partial index `entries_natural_key` ON `(word, lang_code, pos, etymology_number) WHERE status = 'RELEVANT'` — non-unique; queries must include the status predicate to use it
   - a status-first composite index would still contain all 11.1M rows; the partial index contains only relevant rows. Neither deletes table rows, so deletion can still win for sequential scans, storage, vacuum, and cache behavior
-- **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER
+- **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER | `diacritic_stripping` BOOLEAN NOT NULL DEFAULT FALSE
   - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
+  - `diacritic_stripping = TRUE` only for the hand-reviewed fold-fallback subset curated in
+    **`diacritic_languages.py`** (ang, ar, be, bg, goh, gmh, la, lt, odt, ru, uk — the
+    template_lookup.md §7 candidates without a review warning; cv/he/sh/syc/yo deliberately
+    excluded pending linguistic review). Exact matches always win; the flag only permits an
+    additional NFD combining-mark folded candidate on a miss.
+  - the same `apply_diacritic_flags(cur)` is shared by `build_db.py` and the one-off live
+    migration `migrate_diacritic_flags.py` (guarded, already run Dec 25: 11 flagged,
+    0 missing curated codes, 0 stray flags, verified via psql)
 - **etymology_templates**: `line_no` INTEGER FK → entries(line_no) | `name` TEXT | `args` JSONB | `entry_count` INTEGER
   - one row per object in each entry's `json->'etymology_templates'` array
     (every object has exactly `name` + `args`; `expansion` was trimmed away)

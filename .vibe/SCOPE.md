@@ -22,7 +22,9 @@
   etymology_number, first 3 sense glosses, etymology_templates w/o expansion)
   → `build_db.py` → PostgreSQL DB `etygraph`.
 - Schema: `entries(line_no PK, word, lang_code, pos, etymology_number, json JSONB)`,
-  `languages(name, code PK, entry_count)`, `etymology_templates(line_no FK, name, args JSONB, entry_count)`.
+  `languages(name, code PK, entry_count, diacritic_stripping)` — the flag marks the
+  curated fold-fallback subset in `diacritic_languages.py` (11 codes; cv/he/sh/syc/yo
+  excluded pending review), `etymology_templates(line_no FK, name, args JSONB, entry_count)`.
 - DB size: **~5.6 GB total** (entries ~4.1 GB, etymology_templates ~1.5 GB) — fits 20 GB disk,
   but **1 GB RAM VPS will be tight** for Postgres (small shared_buffers, rely on indexes).
 - 5,162 languages; 6,509,434 template rows; 1,113 distinct template names;
