@@ -18,6 +18,10 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
      independent registry join
    - Shared status/index logic is in `entry_status.py`; the guarded one-time live
      migration is `migrate_entry_status.py` (already run, without dropping the DB)
+   - Then derives `languages.status` from entry status via `language_status.py`
+     (RELEVANT iff the language has ≥1 RELEVANT entry); guarded one-time live
+     migration is `migrate_language_status.py` (**NOT yet run** — deferred until
+     the edges build finishes, user decision Dec 26)
 
 ## Schema (etygraph)
 
@@ -26,7 +30,10 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   - `entries_pkey(line_no)` remains unchanged for row identity and foreign keys
   - partial index `entries_natural_key` ON `(word, lang_code, pos, etymology_number) WHERE status = 'RELEVANT'` — non-unique; queries must include the status predicate to use it
   - a status-first composite index would still contain all 11.1M rows; the partial index contains only relevant rows. Neither deletes table rows, so deletion can still win for sequential scans, storage, vacuum, and cache behavior
-- **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER | `diacritic_stripping` BOOLEAN NOT NULL DEFAULT FALSE
+- **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER | `diacritic_stripping` BOOLEAN NOT NULL DEFAULT FALSE | `status` TEXT NOT NULL DEFAULT 'IRRELEVANT'
+  - `status = 'RELEVANT'` iff the language has ≥1 RELEVANT entry (derived from
+    `entries.status`; binary CHECK constraint); IRRELEVANT languages are excluded
+    from the UI dropdowns. **Column pending on the live DB** — see Next steps.
   - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
   - `diacritic_stripping = TRUE` only for the hand-reviewed fold-fallback subset curated in
     **`diacritic_languages.py`** (ang, ar, be, bg, goh, gmh, la, lt, odt, ru, uk — the
@@ -159,6 +166,13 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
+- **Run `migrate_language_status.py`** (ready, guarded): adds + populates
+  `languages.status` on the live DB, verifies counts, vacuums. Deferred until the
+  "Etymology graph edges" session's build finishes (user decision, Dec 26) — that
+  session was asked to reply here when done. Until it runs, `/api/languages`
+  and `loi` chip rendering error (missing column); word lookup is unaffected.
+  The `app.py` filters are already committed (they rode along uncommitted in
+  the word-dropdown session's commit `50e0efd`).
 - ~~Build etymology graph edges~~ **DONE** (Dec 25): `edges` table populated with 6.66M edges
   from 4.66M RELEVANT templates via `build_edges.py`. Includes exact, reconstruction,
   and diacritic-fold matching with POS/id/etymology_number disambiguation.
@@ -185,9 +199,12 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   as LIKE 'p%') → index-only scan on partial `entries_natural_key`, ~0.2 ms.
   Suggestions = distinct words + RELEVANT entry count, byte order (an exact word
   sorts first in its own range).
-- `/api/languages`: substring filter on name/code, ordered `entry_count DESC`,
-  top 20 (5,162 rows — trivial scan). Same fragment serves both pickers
-  (`mode=single|multi` switches the onclick action).
+- `/api/languages`: substring filter on name/code, **RELEVANT languages only**
+  (`languages.status = 'RELEVANT'`), ordered `entry_count DESC`, top 20
+  (5,162 rows — trivial scan). Same fragment serves both pickers
+  (`mode=single|multi` switches the onclick action). `loi` cookie chips also
+  skip IRRELEVANT languages. NOTE: errors until `migrate_language_status.py`
+  has been run (column missing on the live DB).
 - `/entry` permalink: natural key `?word=&lang=&pos=&etym=` (any subset,
   RELEVANT only) → 0 matches = not-found page, 1 = details, >1 = disambiguation
   table (language/POS/etym/first gloss, cap 50 + total count). Option links carry

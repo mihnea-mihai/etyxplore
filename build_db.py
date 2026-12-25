@@ -9,7 +9,8 @@ FK to entries.line_no, with a denormalized entry_count per template name), and
 the etymology_template_types registry (one status per distinct name, parent of
 the template-name FK) are populated from entries. Entry status is then derived
 from the registry and the natural-key index is rebuilt as a RELEVANT-only
-partial index.
+partial index; language status is derived from entry status afterwards
+(RELEVANT iff the language has at least one RELEVANT entry).
 Drops and recreates the database first.
 
 COLLATION: the database is created with LC_COLLATE/LC_CTYPE='C' (byte order).
@@ -29,6 +30,7 @@ import time
 import psycopg
 
 from entry_status import create_entry_status
+from language_status import create_language_status
 from template_types import create_template_types
 from diacritic_languages import apply_diacritic_flags
 
@@ -159,11 +161,17 @@ cur.execute("ANALYZE etymology_templates")
 
 # Derive the binary entry flag only after the template registry is ready.
 # This also replaces any old four-column natural index with the partial one.
+# Language relevance derives from entry status, so it comes right after.
 t_entry_status = time.perf_counter()
 create_entry_status(cur)
 cur.execute("ANALYZE entries")
+create_language_status(cur)
 conn.commit()
 print(f"Entry status + partial natural index done. [{time.perf_counter() - t_entry_status:.1f}s]", flush=True)
+lang_status_counts = cur.execute(
+    "SELECT status, COUNT(*) FROM languages GROUP BY status ORDER BY status"
+).fetchall()
+print(f"Language status: {lang_status_counts}.", flush=True)
 n_types = cur.execute("SELECT COUNT(*) FROM etymology_template_types").fetchone()[0]
 n_distinct_names = cur.execute("SELECT COUNT(DISTINCT name) FROM etymology_templates").fetchone()[0]
 if n_types != n_distinct_names:
@@ -203,6 +211,24 @@ if mismatch_count:
     print(f"WARNING: {mismatch_count:,} entries have an incorrect status!", flush=True)
 else:
     print(f"Entry status sanity check OK: {status_counts}.", flush=True)
+
+# Same sanity check for language flags: every language must agree with an
+# independent distinct-lang_code derivation from RELEVANT entries.
+lang_mismatch_count = cur.execute("""
+    WITH relevant_codes AS (
+        SELECT DISTINCT lang_code
+        FROM entries
+        WHERE status = 'RELEVANT'
+    )
+    SELECT COUNT(*)
+    FROM languages AS l
+    LEFT JOIN relevant_codes AS r ON r.lang_code = l.code
+    WHERE l.status <> CASE WHEN r.lang_code IS NULL THEN 'IRRELEVANT' ELSE 'RELEVANT' END
+""").fetchone()[0]
+if lang_mismatch_count:
+    print(f"WARNING: {lang_mismatch_count:,} languages have an incorrect status!", flush=True)
+else:
+    print(f"Language status sanity check OK: {lang_status_counts}.", flush=True)
 
 total = cur.execute("SELECT COUNT(*) FROM entries").fetchone()[0]
 null_word = cur.execute("SELECT COUNT(*) FROM entries WHERE word IS NULL").fetchone()[0]
