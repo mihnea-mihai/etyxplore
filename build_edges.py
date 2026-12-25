@@ -441,6 +441,14 @@ class EntryLookup:
             if src_filtered:
                 candidates = src_filtered
 
+        # 5. ABSOLUTE LAST RESORT: fall back to pos = 'noun'.
+        #    Nouns are the most common POS (~37% of entries). When all other
+        #    disambiguation has failed, prefer the noun reading.
+        if len(candidates) > 1:
+            noun_filtered = [m for m in candidates if m[1] == "noun"]
+            if noun_filtered:
+                candidates = noun_filtered
+
         if len(candidates) < len(matches):
             return candidates
         return []
