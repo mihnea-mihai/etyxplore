@@ -21,9 +21,12 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   - index `entries_natural_key` ON (word, lang_code, pos, etymology_number) — non-unique
 - **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER
   - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
-- **etymology_templates**: `line_no` INTEGER FK → entries(line_no) | `name` TEXT | `args` JSONB
+- **etymology_templates**: `line_no` INTEGER FK → entries(line_no) | `name` TEXT | `args` JSONB | `entry_count` INTEGER
   - one row per object in each entry's `json->'etymology_templates'` array
     (every object has exactly `name` + `args`; `expansion` was trimmed away)
+  - `entry_count` = total rows sharing the same `name` (denormalized, repeated on
+    every row; build_db.py computes it in the same INSERT pass via
+    `COUNT(*) OVER (PARTITION BY name)` — no UPDATE, no MVCC bloat)
   - index `etymology_templates_line_no_idx` ON (line_no)
   - no ordinal column: template order within an entry is not preserved
 
@@ -34,6 +37,8 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 - etymology_templates: 6,509,434 rows from 3,009,471 entries — file == json == table
   (full-file Python count matches; EXCEPT ALL both directions = 0 on sample entries
   incl. line_no 1, 550503, 107674/107695; 0 orphans; 0 NULL name/args)
+- entry_count populated on all 6,509,434 rows; window-COUNT approach verified equal
+  to GROUP BY counts for all 1,113 names (EXCEPT both directions = 0)
 - 4-field lookup ~0.1 ms via `entries_natural_key`; amcheck: both entries indexes clean
 - Build sanity check prints "all scan forms agree"
 
@@ -65,6 +70,13 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   (SUM(entry_count) = 11,071,398 ≠ total rows).
 - Every `etymology_templates` object in the trimmed data has exactly `name` (str) + `args` (dict);
   no missing/null names or args in 6.5M rows.
+- Template usage: 1,113 distinct names over 6,509,434 rows; the **top 25 names cover ≥90% of all
+  rows** (ety 1,752,987 ≈ 26.9%, cog 748,057, inh 578,003, der 506,689, af 327,634; #25 lbor
+  27,267 → 90.07% cumulative; the bottom 112 names by rank hold only 0.002% of rows).
+  All args values observed are **strings**; keys are positional `1`..`n` plus optional named keys
+  (`t`/`tr`/`ts`, `id`, `tree`, `text`, `nocat`/`nocap`, `pos`, `sort`, `sc`, `alt1/2`,
+  `gloss1/2`, `infl1`, `lit`, `g`/`g2`/`g3`). Per-template args schemas inferred from 30 random
+  examples each, with the examples: **`template_analysis.md`** (committed).
 
 ## Key facts
 
