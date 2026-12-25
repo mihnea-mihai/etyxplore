@@ -6,7 +6,7 @@
       <div class="mb-3 lookup">
         <label for="word-input" class="form-label">Word</label>
         <input id="word-input" class="form-control" name="word" autocomplete="off" spellcheck="false"
-               placeholder="type at least {{ min_prefix }} letters…"
+               placeholder="type at least {{ min_prefix }} letters — most linked first…"
                hx-get="{{ url_for('api_words') }}"
                hx-trigger="input changed delay:1s"
                hx-target="#word-dropdown" hx-swap="innerHTML">
@@ -50,7 +50,8 @@
   </div>
 </div>
 <p class="text-muted small mt-3">
-  Word suggestions cover RELEVANT entries (those with etymology templates) across all languages.
+  Word suggestions cover RELEVANT entries (those with etymology templates) across all languages,
+  ordered by number of graph links (badge shows the edge count).
   Language dropdowns list only languages that have RELEVANT entries.
   Languages of interest are remembered in a cookie in this browser.
 </p>
