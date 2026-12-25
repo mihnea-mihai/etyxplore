@@ -8,11 +8,12 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 2. **`trim_wiktextract.py`** → **`input/trimmed-wiktextract.jsonl`** (~2.3 GB, ~7 min)
    - Keeps: `word`, `lang_code`, `lang`, `pos`, `etymology_number`,
      `senses` (first 3, `glosses` only), `etymology_templates` (no `expansion`)
-3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~110 s)
+3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~3 min)
    - Drops/recreates the DB **with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`** (see incident below)
    - One-pass Python parse + COPY of all columns (raw line → `json` JSONB)
-   - Composite index `entries_natural_key`, then `languages` table, then a sanity check
-     comparing index-condition vs full-scan counts (guards against corrupt indexes)
+   - Composite index `entries_natural_key`, then `languages` and `etymology_templates`
+     tables, then a sanity check comparing index-condition vs full-scan counts
+     (guards against corrupt indexes)
 
 ## Schema (etygraph)
 
@@ -20,12 +21,20 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   - index `entries_natural_key` ON (word, lang_code, pos, etymology_number) — non-unique
 - **languages**: `name` TEXT | `code` TEXT PK | `entry_count` INTEGER
   - populated from entries `GROUP BY lang_code` (NULL-lang_code rows excluded)
+- **etymology_templates**: `line_no` INTEGER FK → entries(line_no) | `name` TEXT | `args` JSONB
+  - one row per object in each entry's `json->'etymology_templates'` array
+    (every object has exactly `name` + `args`; `expansion` was trimmed away)
+  - index `etymology_templates_line_no_idx` ON (line_no)
+  - no ordinal column: template order within an entry is not preserved
 
 ## Verified ground truth (Dec 25 — file == DB, all query forms agree)
 
 - 11,121,531 entries; 11,071,398 with word/lang_code; 50,133 hard-redirect stubs (`{"pos": "hard-redirect"}` only)
 - en: 1,499,161 entries; 5,162 languages; top: en 1,499,161, la 893,463, es 814,137, it 624,122
-- 4-field lookup ~0.1 ms via `entries_natural_key`; amcheck: both indexes clean
+- etymology_templates: 6,509,434 rows from 3,009,471 entries — file == json == table
+  (full-file Python count matches; EXCEPT ALL both directions = 0 on sample entries
+  incl. line_no 1, 550503, 107674/107695; 0 orphans; 0 NULL name/args)
+- 4-field lookup ~0.1 ms via `entries_natural_key`; amcheck: both entries indexes clean
 - Build sanity check prints "all scan forms agree"
 
 ## Index corruption incident (Dec 25) — RESOLVED
@@ -54,6 +63,8 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   550503 and 550504). **Use `line_no` as row identity.**
 - 50,133 hard-redirect stubs have no word/lang — excluded from languages tallies
   (SUM(entry_count) = 11,071,398 ≠ total rows).
+- Every `etymology_templates` object in the trimmed data has exactly `name` (str) + `args` (dict);
+  no missing/null names or args in 6.5M rows.
 
 ## Key facts
 
@@ -66,5 +77,5 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
-- Build etymology graph edges from `etymology_templates`
+- Build etymology graph edges from the `etymology_templates` table (name + args)
 - Flask webapp for exploration

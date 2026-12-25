@@ -3,8 +3,9 @@
 Parses each line in Python, extracts word/lang_code/pos/etymology_number into
 dedicated columns, and COPYs everything (plus the raw line as json JSONB) in a
 single pass. The composite index is built after the load, then a languages
-table (name, code, entry_count) is populated from entries. Drops and recreates
-the database first.
+table (name, code, entry_count) and an etymology_templates table (one row per
+template object in each entry's json, FK to entries.line_no) are populated
+from entries. Drops and recreates the database first.
 
 COLLATION: the database is created with LC_COLLATE/LC_CTYPE='C' (byte order).
 The Windows locale collation (English_United States.1252) mis-orders
@@ -105,6 +106,46 @@ conn.commit()
 n_lang = cur.execute("SELECT COUNT(*) FROM languages").fetchone()[0]
 sum_lang = cur.execute("SELECT SUM(entry_count) FROM languages").fetchone()[0]
 print(f"Languages: {n_lang:,} rows, {sum_lang:,} entries tallied. [{time.perf_counter() - t_lang:.1f}s]", flush=True)
+
+# etymology_templates table: one row per object in each entry's
+# json->'etymology_templates' array (name -> TEXT, args -> JSONB), FK to
+# entries.line_no. No ordinal column: template order within an entry is
+# not preserved. The CASE guard skips entries where the node is missing,
+# JSON null, or not an array.
+t_tmpl = time.perf_counter()
+cur.execute("""
+    CREATE TABLE etymology_templates (
+        line_no INTEGER NOT NULL REFERENCES entries(line_no),
+        name TEXT,
+        args JSONB
+    )
+""")
+cur.execute("""
+    INSERT INTO etymology_templates (line_no, name, args)
+    SELECT e.line_no,
+           t.obj->>'name' AS name,
+           t.obj->'args' AS args
+    FROM entries e
+    CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(e.json->'etymology_templates') = 'array'
+             THEN e.json->'etymology_templates'
+             ELSE '[]'::jsonb
+        END
+    ) AS t(obj)
+""")
+cur.execute("CREATE INDEX etymology_templates_line_no_idx ON etymology_templates (line_no)")
+cur.execute("ANALYZE etymology_templates")
+conn.commit()
+n_tmpl = cur.execute("SELECT COUNT(*) FROM etymology_templates").fetchone()[0]
+expected_tmpl = cur.execute("""
+    SELECT COALESCE(SUM(jsonb_array_length(json->'etymology_templates')), 0)
+    FROM entries
+    WHERE jsonb_typeof(json->'etymology_templates') = 'array'
+""").fetchone()[0]
+if expected_tmpl != n_tmpl:
+    print(f"WARNING: etymology_templates mismatch table={n_tmpl:,} json={expected_tmpl:,}", flush=True)
+else:
+    print(f"etymology_templates: {n_tmpl:,} rows (matches json ground truth). [{time.perf_counter() - t_tmpl:.1f}s]", flush=True)
 
 # Sanity check: index-condition scans and full scans must agree.
 # Guards against corrupt indexes (see OVERVIEW.md, "Index corruption incident").
