@@ -72,7 +72,9 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   - Indexes: `edges_source_idx`, `edges_target_idx`, `edges_template_idx`, `edges_source_target_idx`
   - `match_type` records the resolution rule: `exact`, `reconstruction` (leading-* removed),
     `diacritic_fold` (NFD combining-mark strip, flagged languages only),
-    `diacritic_fold_reconstruction`, plus `_ambiguous` suffix when multiple candidates remain
+    `diacritic_fold_reconstruction`. (An older build also emitted `_ambiguous` suffixes; the
+    current build_edges.py creates NO edges for ambiguous refs — resolve() returns [] — see
+    live counts below.)
   - `relation` = template name or `:keyword` from packed refs (e.g. `inh`, `bor`, `afeq`);
     `role` = component role (`base`, `suffix`, `prefix`, `component`, `root`, `alternate`)
   - `raw_args`/`raw_target_lang`/`raw_target_word` preserve provenance for audit
@@ -82,13 +84,14 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
     cursor on a read connection while a separate write connection does batched INSERTs
   - Diacritic folding uses `languages.diacritic_stripping` flag (preloaded at build start);
     fold tried only when exact + reconstruction all miss AND target lang is flagged
-  - Live counts (Dec 25): **6,663,991 edges** from 4,659,160 RELEVANT templates;
-    888,072 distinct sources, 2,155,529 distinct targets; edges table ~1.6 GB
-  - Match type breakdown: exact 3,719,096 / exact_ambiguous 2,092,369 /
-    reconstruction 365,106 / reconstruction_ambiguous 58,591 /
-    diacritic_fold 291,571 / diacritic_fold_ambiguous 136,190 /
-    diacritic_fold_reconstruction 855 / diacritic_fold_reconstruction_ambiguous 213
-  - Unresolved refs: 1,145,041 (down from 1,489,093 baseline before diacritic folding)
+  - Live counts (re-verified via psql after the rebuild completed): **4,509,636 edges** = exact 3,846,642 /
+    reconstruction 366,097 / diacritic_fold 296,036 / diacritic_fold_reconstruction 861.
+    NO `_ambiguous` rows: build_edges.py (commit d588988, 'Etymology graph edges' session) now drops
+    ambiguous refs entirely (no edge created). That session's build summary: **743,784 ambiguous refs**
+    (no edges), 1,145,041 unresolved (no match at all). An earlier mid-build psql snapshot read
+    3,500,024 rows — partial INSERT batches, not a different build.
+  - Historical (superseded build, kept for reference): 6,663,991 edges from 4,659,160 RELEVANT templates
+    with `_ambiguous` match_types (exact_ambiguous 2,092,369 etc.); unresolved refs then 1,145,041.
   - Schema DDL in **`create_edges_table.py`**
 
 ## Verified ground truth (Dec 25 — file == DB, all query forms agree)
@@ -170,9 +173,11 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Next steps (inferred)
 
-- ~~Build etymology graph edges~~ **DONE** (Dec 25): `edges` table populated with 6.66M edges
-  from 4.66M RELEVANT templates via `build_edges.py`. Includes exact, reconstruction,
-  and diacritic-fold matching with POS/id/etymology_number disambiguation.
+- ~~Build etymology graph edges~~ **DONE** (Dec 25, rebuilt by 'Etymology graph edges'
+  session, commit d588988): `edges` table now holds **4,509,636 clean edges** via
+  `build_edges.py` (exact / reconstruction / diacritic-fold matching with
+  POS/id/etymology_number disambiguation). Ambiguous refs now produce ZERO edges:
+  743,784 ambiguous, 1,145,041 unresolved.
 - **Deduplicate edges**: same source→target pair appears via multiple templates
   (e.g. `ety` + `inh` both pointing to the same etymon). Need a dedup strategy —
   keep all provenance rows or collapse to one edge per (source, target, relation)?
@@ -182,6 +187,13 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   or documentation. Graph-source scans can use `entries.status = 'RELEVANT'` with
   the partial index; target recall needs separate review.
 - Flask webapp for exploration
+- **PARKED (user decision, Dec 26): gloss-based disambiguation** of the 743,784 ambiguous
+  refs — prototypes committed, see "Gloss disambiguation prototypes" section below.
+  Resume options only if the user revives the thread: (a) holdout eval — mask the explicit
+  hints on build-resolved refs and check whether gloss scoring recovers the known answer
+  (free precision estimate, no labeling); (b) hand-label a random ~150-case sample from
+  `gloss_upgrades_rescore_output.csv` for a ±8% precision estimate. Do not continue
+  without the user reviving the thread.
 
 ## Webapp (Dec 25 — `app.py`, `templates/`, `static/app.js`)
 
@@ -230,3 +242,49 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   add an index after the edges build if ever needed. No browser panel available
   in this environment: htmx client behavior verified statically + via endpoints,
   not by clicking.
+- Dark theme (Dec 26): `static/dark.css` linked from `base.html` (one `<link>` line) —
+  pure CSS `@media (prefers-color-scheme: dark)` mirroring Bootstrap 5.3.3's own
+  `[data-bs-theme="dark"]` variable set (extracted verbatim from the pinned CDN build)
+  + navbar/btn-close rules + overrides re-mapping the hardcoded `bg-light`/`bg-white`/
+  `text-bg-light` utilities in templates — no other template edits, light mode untouched,
+  no JS toggle. Caveats learned: Jinja caches templates per process (a running server
+  needs a restart for template changes; static files are read from disk per request), and
+  Windows SO_REUSEADDR lets two `python app.py` processes LISTEN on :5000 simultaneously,
+  serving mixed old/new templates — check `netstat -ano | grep :5000` (LISTENING) before
+  assuming a restart took effect.
+
+## Gloss disambiguation prototypes (token containment) — **PARKED** (user decision, Dec 26)
+
+- **`gloss_containment_demo.py`** + eval output `gloss_containment_demo_output.csv`: samples RELEVANT templates (TABLESAMPLE 1%, 5,000 rows),
+  re-runs the build_edges resolution logic in miniature (imports EntryLookup/extract_refs/
+  fold_diacritics; one TEMP-table hash join for candidates, ~28 s total), collects refs that
+  remain AMBIGUOUS, then scores each candidate's glosses against hint glosses (descendant's own
+  senses + args t/gloss/gloss1/gloss2/lit + inline id hint) via token containment
+  |tokens(H) ∩ tokens(G)| / |tokens(H)| (lowercased alnum tokens, small English stoplist).
+- Sample run: 6,943 refs → 4,908 resolved / **769 ambiguous (11%)** / 1,266 unresolved.
+  Of the 769: 766 had hint tokens, 228 unique argmax > 0, 118 "confident" (score ≥ 0.5,
+  margin ≥ 0.3). Caution: separation ≠ correctness — observed confident WRONG picks
+  (e.g. id-hint "verb" matching a boilerplate "transitive verb" gloss).
+- Failure modes observed: inflection/"form of" boilerplate glosses never match meaning hints;
+  morphological variants (related/relating) miss without stemming; stopword removal can delete
+  the very matching word ("not"); zero-overlap semantic pairs need embeddings.
+- The ambiguous population is now measured, not extrapolated: **743,784 refs** (sibling
+  'Etymology graph edges' session build summary, commit d588988) — the population a
+  gloss-based disambiguation step would act on. This session's 11% sample rate is consistent.
+- **`gloss_upgrades_rescore.py`** + `gloss_upgrades_rescore_output.csv`: re-scores the
+  same 769 cases with a method ladder (M0…M7); IDF from a 54k-entry TABLESAMPLE (REPEATABLE 42).
+  M0 reproduction vs baseline CSV: 1983/1983 candidate scores match. Metrics (unique argmax /
+  confident / all-zero, over 769): M0 228/118/514 → M1 +stemming 247/132/484 → **M3 (stemming +
+  minimal function-word stoplist, unweighted) 257/134/466 — recommended: 228/228 baseline unique
+  picks preserved (zero regressions), same score scale, dependency-free**. Rejected: dropping the
+  stoplist (M2: function-word noise, uniq inflated to 372 but medTop 0.239 vs 0.500); IDF (M4/M7:
+  only ~4 pick changes, rescales scores so fixed thresholds need recalibration, adds corpus
+  dependency); boilerplate "form of" candidate-gloss filter even start-anchored (M6/M7: zeroes
+  relevant participle/inflection glosses when the hint itself is inflectional, e.g. '-ido' →
+  la:-itus picked 'Used to form adjectives' over the correct participle ending). Stemming wins
+  observed: pulled/pulling, grinding/grind. Caveat: metrics measure separation/stability, NOT
+  correctness — hand-labeling a sample is still needed to measure precision.
+- Status: prototypes + eval CSVs committed together with this OVERVIEW update (see git log);
+  the web-UI session's 'Dark theme (Dec 26)' bullet (Webapp section above) rode along in the
+  same commit per their request. Thread parked by user decision — resume only if revived;
+  see Next steps for the two resume options (holdout eval / hand-labeling).
