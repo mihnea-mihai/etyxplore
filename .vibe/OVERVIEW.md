@@ -187,15 +187,20 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 - Run: `python app.py` → http://127.0.0.1:5000 (DSN env `ETYGRAPH_DSN`, default
   `dbname=etygraph user=postgres`). Flask dev server; use gunicorn on the VPS later.
-- `/` search page: global word combobox (HTMX, 1 s debounce, min 2 chars), single
+- `/` search page: global word combobox (HTMX, 1 s debounce, min 3 chars with
+  exact-match fallback below that), single
   language picker, languages-of-interest multiselect persisted in cookie `loi`
   (server renders chips from the cookie; `static/app.js` manages add/remove).
 - Word lookup is **RELEVANT-only, all languages** (user decision): byte-range
   `word >= p AND word < succ(p)` where succ increments the last non-U+10FFFF code
   point (UTF-8 preserves code-point order → exact under C collation, same rewrite
   as LIKE 'p%') → index-only scan on partial `entries_natural_key`, ~0.2 ms.
-  Suggestions = distinct words + RELEVANT entry count, byte order (an exact word
-  sorts first in its own range).
+  Suggestions = distinct words ordered by **edge count DESC** (distinct edges
+  touching any of the word's entries, both directions, UNION-deduped; badge shows
+  the edge count, tooltip the entry count). Inputs shorter than MIN_WORD_PREFIX
+  (3) get only an exact whole-word match (`word = p`, same partial index), so
+  short words like "to" (889 edges) / "I" (124) still get a clickable
+  confirmation; verified via Flask test_client, incl. /entry click-through.
 - `/api/languages`: substring filter on name/code, **RELEVANT languages only**
   (`languages.status = 'RELEVANT'`), ordered `entry_count DESC`, top 20
   (5,162 rows — trivial scan). Same fragment serves both pickers

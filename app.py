@@ -10,8 +10,11 @@ Pages:
                   any subset; RELEVANT only) disambiguates when >1 entry matches;
                   &line=<line_no> fetches one exact row (any status) and wins over
                   the other params. Entry details only — graph view comes later.
-  /api/words      HTMX fragment: word prefix suggestions (RELEVANT only, global),
-                  ordered by edge count DESC (words with more graph links first)
+  /api/words      HTMX fragment: word suggestions (RELEVANT only, global), ordered
+                  by edge count DESC (words with more graph links first). Input of
+                  at least MIN_WORD_PREFIX chars → prefix matches; fewer chars →
+                  only an exact whole-word match, so short valid words ("to", "I")
+                  still get a clickable confirmation in the dropdown
   /api/languages  HTMX fragment: language options ordered by entry_count DESC
                   (RELEVANT languages only — languages with no RELEVANT
                   entries are IRRELEVANT and excluded from the dropdowns)
@@ -21,6 +24,8 @@ that the partial index entries_natural_key ... WHERE status='RELEVANT' serves as
 index-only scan (~0.2 ms). succ(p) increments the last non-U+10FFFF code point —
 UTF-8 preserves code-point order, so the range exactly captures "starts with p"
 under the DB's C collation (same rewrite PostgreSQL does for LIKE 'p%').
+Exact whole-word lookups (inputs shorter than MIN_WORD_PREFIX) hit the same
+partial index via word = p.
 """
 
 import json
@@ -33,7 +38,7 @@ from psycopg.rows import dict_row
 app = Flask(__name__)
 
 DSN = os.environ.get("ETYGRAPH_DSN", "dbname=etygraph user=postgres")
-MIN_WORD_PREFIX = 2
+MIN_WORD_PREFIX = 3
 WORD_LIMIT = 20
 LANG_LIMIT = 20
 DISAMBIG_LIMIT = 50
@@ -93,22 +98,29 @@ def index():
 @app.get("/api/words")
 def api_words():
     prefix = request.args.get("word", "").strip()
-    if len(prefix) < MIN_WORD_PREFIX:
+    if not prefix:
         return ""
-    hi = prefix_successor(prefix)
+    if len(prefix) < MIN_WORD_PREFIX:
+        # Below the prefix threshold: suggest only an exact whole-word match,
+        # so short valid words (e.g. "to", "I") still get dropdown confirmation.
+        match_sql = "word = %s"
+        params = [prefix]
+    else:
+        hi = prefix_successor(prefix)
+        match_sql = "word >= %s"
+        params = [prefix]
+        if hi is not None:
+            match_sql += " AND word < %s"
+            params.append(hi)
     # Count edges per word: each edge is counted once per word it touches,
     # whether the word's entry is the source (ascendant) or target (descendant).
     # UNION (not ALL) dedupes edges that connect two entries sharing the same word.
-    sql = """
+    # match_sql is assembled only from the constant fragments above; user input
+    # travels exclusively via params (no SQL injection surface).
+    sql = f"""
         WITH matching_entries AS MATERIALIZED (
             SELECT line_no, word FROM entries
-            WHERE status = 'RELEVANT' AND word >= %s
-        """
-    params = [prefix]
-    if hi is not None:
-        sql += " AND word < %s"
-        params.append(hi)
-    sql += """
+            WHERE status = 'RELEVANT' AND {match_sql}
         ),
         all_edges AS (
             SELECT e.id, me.word FROM matching_entries me
