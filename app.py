@@ -10,8 +10,11 @@ Pages:
                   any subset; RELEVANT only) disambiguates when >1 entry matches;
                   &line=<line_no> fetches one exact row (any status) and wins over
                   the other params. Entry details only — graph view comes later.
-  /api/words      HTMX fragment: word prefix suggestions (RELEVANT only, global)
+  /api/words      HTMX fragment: word prefix suggestions (RELEVANT only, global),
+                  ordered by edge count DESC (words with more graph links first)
   /api/languages  HTMX fragment: language options ordered by entry_count DESC
+                  (RELEVANT languages only — languages with no RELEVANT
+                  entries are IRRELEVANT and excluded from the dropdowns)
 
 Lookup performance: word prefix search uses a byte-range (word >= p AND word < succ(p))
 that the partial index entries_natural_key ... WHERE status='RELEVANT' serves as an
@@ -75,7 +78,13 @@ def index():
     loi_langs = []
     if codes:
         with db().cursor() as cur:
-            cur.execute("SELECT code, name FROM languages WHERE code = ANY(%s)", (codes,))
+            # IRRELEVANT languages (no RELEVANT entries) are excluded from the
+            # dropdowns, so stale cookie codes for them render no chip either.
+            cur.execute(
+                "SELECT code, name FROM languages "
+                "WHERE code = ANY(%s) AND status = 'RELEVANT'",
+                (codes,),
+            )
             by_code = {row["code"]: row for row in cur.fetchall()}
         loi_langs = [by_code[c] for c in codes if c in by_code]  # keep cookie order
     return render_template("index.html", loi_langs=loi_langs, min_prefix=MIN_WORD_PREFIX)
@@ -86,14 +95,40 @@ def api_words():
     prefix = request.args.get("word", "").strip()
     if len(prefix) < MIN_WORD_PREFIX:
         return ""
-    sql = ("SELECT word, COUNT(*) AS n FROM entries "
-           "WHERE status = 'RELEVANT' AND word >= %s")
-    params = [prefix]
     hi = prefix_successor(prefix)
+    # Count edges per word: each edge is counted once per word it touches,
+    # whether the word's entry is the source (ascendant) or target (descendant).
+    # UNION (not ALL) dedupes edges that connect two entries sharing the same word.
+    sql = """
+        WITH matching_entries AS MATERIALIZED (
+            SELECT line_no, word FROM entries
+            WHERE status = 'RELEVANT' AND word >= %s
+        """
+    params = [prefix]
     if hi is not None:
         sql += " AND word < %s"
         params.append(hi)
-    sql += " GROUP BY word ORDER BY word LIMIT %s"
+    sql += """
+        ),
+        all_edges AS (
+            SELECT e.id, me.word FROM matching_entries me
+            JOIN edges e ON e.target_line_no = me.line_no
+            UNION
+            SELECT e.id, me.word FROM matching_entries me
+            JOIN edges e ON e.source_line_no = me.line_no
+        ),
+        edge_counts AS (
+            SELECT word, COUNT(*) AS edge_count FROM all_edges GROUP BY word
+        ),
+        word_counts AS (
+            SELECT word, COUNT(*) AS entry_count FROM matching_entries GROUP BY word
+        )
+        SELECT wc.word, wc.entry_count, COALESCE(ec.edge_count, 0) AS edge_count
+        FROM word_counts wc
+        LEFT JOIN edge_counts ec ON ec.word = wc.word
+        ORDER BY edge_count DESC, wc.word
+        LIMIT %s
+    """
     params.append(WORD_LIMIT)
     with db().cursor() as cur:
         cur.execute(sql, params)
@@ -111,8 +146,9 @@ def api_languages():
     with db().cursor() as cur:
         cur.execute(
             """SELECT code, name, entry_count FROM languages
-               WHERE %s = '' OR strpos(lower(name), lower(%s)) > 0
-                          OR strpos(lower(code), lower(%s)) > 0
+               WHERE status = 'RELEVANT'
+                 AND (%s = '' OR strpos(lower(name), lower(%s)) > 0
+                              OR strpos(lower(code), lower(%s)) > 0)
                ORDER BY entry_count DESC, code
                LIMIT %s""",
             (q, q, q, LANG_LIMIT),

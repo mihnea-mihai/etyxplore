@@ -4,7 +4,7 @@
   <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
           data-word="{{ w.word }}" onclick="pickWord(this)">
     <span class="text-truncate">{{ w.word }}</span>
-    <span class="badge text-bg-light border ms-2">{{ w.n }}</span>
+    <span class="badge text-bg-light border ms-2" title="{{ w.entry_count }} entries, {{ w.edge_count }} edges">{{ w.edge_count }}</span>
   </button>
   {%- endfor %}
 </div>
