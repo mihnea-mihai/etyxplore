@@ -538,32 +538,38 @@ class TestDbIntegration(unittest.TestCase):
         self.assertTrue(pdf.startswith(b"%PDF"))
 
     def test_cap_refusal_boundary(self):
-        # explicit cap=500: mother with en+fr+de+la has a 512-node base
-        # (post-rebuild Dec 26 evening: was 501 before form_of/parent-chain edges)
+        # explicit cap=500: mother with en+fr+de+la has a 514-node base
+        # (history: 501 pre-form_of -> 512 after the Dec 26 evening rebuild
+        # -> 514 with the live up-BFS, Dec 26 late: +2 affix/form_of
+        # ancestors, anc 7 -> 9)
         line_no = self.find_entry("mother", "en")
         with self.assertRaises(graph.GraphTooLarge) as ctx:
             graph.fetch_graph(self.conn, line_no, ["en", "fr", "de", "la"], cap=500)
         e = ctx.exception
-        self.assertEqual(e.node_count, 512)
+        self.assertEqual(e.node_count, 514)
         self.assertEqual(e.cap, 500)
         self.assertIn("en", e.stats["lang_counts"])
-        # ...but the same graph passes at the default cap (1000): 564 nodes
+        # ...but the same graph passes at the default cap (1000): 566 nodes
         nodes, edges, stats = self.check_graph(line_no, ["en", "fr", "de", "la"])
-        self.assertEqual(stats["nodes"], 564)
-        print(f"\n  cap boundary OK: 512 > cap 500 refused; 564 <= default "
+        self.assertEqual(stats["nodes"], 566)
+        print(f"\n  cap boundary OK: 514 > cap 500 refused; 566 <= default "
               f"{graph.GRAPH_NODE_CAP} renders")
 
     def test_default_cap_refusal(self):
         # quickly (line 88619): PIE *gʷeyh₃- hub -> over the default cap
+        # (history: 1072 -> 1079 after the Dec 26 evening rebuild -> 1137
+        # after the late rebuild's role-POS/dash/tonos edge fixes -> 1273
+        # with the live up-BFS, Dec 26 late: more ancestors, each bringing
+        # its own en/fr descendant cloud)
         line_no = self.find_entry("quickly", "en")
         self.assertIsNotNone(line_no)
         with self.assertRaises(graph.GraphTooLarge) as ctx:
             graph.fetch_graph(self.conn, line_no, ["en", "fr"])
-        self.assertEqual(ctx.exception.node_count, 1079)
+        self.assertEqual(ctx.exception.node_count, 1273)
         self.assertGreater(ctx.exception.node_count, ctx.exception.cap)
         # single non-English target language stays under the cap
         nodes, edges, stats = self.check_graph(line_no, ["fr"])
-        self.assertEqual(stats["nodes"], 190)
+        self.assertEqual(stats["nodes"], 201)
 
     def test_cap_refusal_tiny_cap(self):
         line_no = self.find_entry("mother", "en")
@@ -594,7 +600,10 @@ class TestDbIntegration(unittest.TestCase):
         edges -> 139/144 without the detour rule -> 93/98 with it -> 91/95
         with foreign-leaf pruning, step 4 -> 83/87 with same-language
         derivative pruning, step 2.6; re-measured after the Dec 26 evening
-        rebuild — form_of + parent-chain edges: 250 raw nodes -> 90/95). The detour rule supersedes the
+        rebuild — form_of + parent-chain edges: 250 raw nodes -> 90/95;
+        re-measured Dec 26 late: 259 raw -> 91/96 after the late rebuild's
+        edge fixes, -> 264 raw -> 96/101 with the live up-BFS (+5 affix/
+        form_of ancestors; every word-level pin below unchanged). The detour rule supersedes the
         earlier pin that biologic(ro)/microbiologie(ro) survive via their
         French chains — user decision, this session: 'biologic to go away is
         fine — we have biologie (fr) > biologie (ro) anyway, one step closer
@@ -615,9 +624,9 @@ class TestDbIntegration(unittest.TestCase):
             return next(n["line_no"] for n in nodes
                         if n["word"] == word and n["lang_code"] == lang)
 
-        self.assertEqual(len(nodes), 250)
-        self.assertEqual(len(n2), 90)
-        self.assertEqual(len(e2), 95)
+        self.assertEqual(len(nodes), 264)
+        self.assertEqual(len(n2), 96)
+        self.assertEqual(len(e2), 101)
         # detour-rule removals (superseded pin): the direct biologie(fr) ->
         # biologie(ro) edge carries the family's insight
         self.assertNotIn(line_of("biologic"), ids2)
@@ -674,7 +683,9 @@ class TestDbIntegration(unittest.TestCase):
         trimming -> 67 nodes/70 edges with the detour rule -> 55/55 with
         same-language derivative pruning (step 2.6); re-measured after the
         Dec 26 evening rebuild (parent-chain edges): 232 raw -> 87/90
-        no-rels -> 59/59 with-rels. Literal af/bor
+        no-rels -> 59/59 with-rels; re-measured Dec 26 late with the live
+        up-BFS: 257 raw -> 91/94 no-rels -> 63/63 with-rels (+4 affix/
+        form_of ancestors; every word-level pin below unchanged). Literal af/bor
         variant: alergen(ro) survives because its same-lang step
         (allergie -> allergène) is a 'blend', not an 'af'. Step 2.6
         (user decision Dec 26, uniform): organic(ro)/organism(ro)/
@@ -687,8 +698,8 @@ class TestDbIntegration(unittest.TestCase):
         n_old, e_old = graph.prepare_render(nodes, edges, line_no)
         n_new, e_new = graph.prepare_render(nodes, edges, line_no,
                                             stats["edge_rels"])
-        self.assertEqual((len(n_old), len(e_old)), (87, 90))
-        self.assertEqual((len(n_new), len(e_new)), (59, 59))
+        self.assertEqual((len(n_old), len(e_old)), (91, 94))
+        self.assertEqual((len(n_new), len(e_new)), (63, 63))
         w_new = {(n["word"], n["lang_code"]) for n in n_new}
         # detour targets and their grey parents are gone
         for w in [("inorganic", "ro"), ("inorganique", "fr"),
@@ -734,14 +745,16 @@ class TestDbIntegration(unittest.TestCase):
         cascading, vivacitas(la) removed) -> 76/77 with same-language
         derivative pruning (step 2.6, user decision Dec 26); re-measured
         after the Dec 26 evening rebuild (form_of + parent-chain edges):
-        82/84)."""
+        82/84; re-measured Dec 26 late: 83/85 after the late rebuild's edge
+        fixes, -> 88/90 with the live up-BFS (+5 affix/form_of ancestors;
+        foreign-leaf and vivacité/vivacitas pins below unchanged)."""
         line_no = self.find_entry("viață", "ro")
         self.assertIsNotNone(line_no)
         nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
         trigger = next(n for n in nodes if n["role"] == "trigger")
         n2, e2 = graph.prepare_render(nodes, edges, trigger["line_no"],
                                       stats["edge_rels"], lang_codes=["ro"])
-        self.assertEqual((len(n2), len(e2)), (82, 84))
+        self.assertEqual((len(n2), len(e2)), (88, 90))
         out = {}
         for s, t in e2:
             out.setdefault(s, set()).add(t)
@@ -1427,12 +1440,13 @@ class TestRoutes(unittest.TestCase):
         self.assertEqual(reader.metadata.title, "mother (en) [fr]")
 
     def test_graph_too_large(self):
-        # quickly (line 88619) with en+fr -> 1079 nodes > default cap 1000
-        # (post-rebuild Dec 26 evening; was 1072)
+        # quickly (line 88619) with en+fr -> 1273 nodes > default cap 1000
+        # (history: 1072 -> 1079 -> 1137 after the late rebuild -> 1273 with
+        # the live up-BFS, Dec 26 late)
         r = self.client.get("/graph?line=88619&langs=en,fr")
         self.assertEqual(r.status_code, 413)
         self.assertIn(b"Graph too large", r.data)
-        self.assertIn(b"1079", r.data)
+        self.assertIn(b"1273", r.data)
         self.assertIn(b"1000", r.data)
 
     def test_graph_word_lookup(self):

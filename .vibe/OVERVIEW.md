@@ -385,3 +385,44 @@ injected via pypdf (`word (lang) [langs]`).
 One-time migrations, parked prototypes, and investigation scripts are in
 `attic/` — kept for reference, not part of the active pipeline. See
 `attic/README.md`.
+
+## In-flight session note — sânge session: live up-BFS (uncommitted WIP)
+
+**Uncommitted: `graph.py` + this section.** Do not commit as orphaned work.
+
+Design decision (user, Dec 26): the upward phase is a LIVE traversal over
+the full edges table following EVERY edge type (form_of + affix-role edges
+included — "any sort of edge should contribute to going up in the initial
+phase"); the precomputed closure table (affix-filtered, form_of-excluded)
+is used only for the descendants/relatives phase and path nodes.
+
+Changes in `graph.py`:
+- New `_up_bfs_ancestors(cur, trigger, cap)` helper: BFS up over
+  `edges` via `edges_target_idx` (incoming edges per node are few; hub
+  explosion is downward-only, where closure still applies). Cycle-safe,
+  min-depth, cap-checked (provisional stats on early raise).
+- `fetch_graph` step 1 now calls it (was: closure lookup). Step 2 skips
+  closure-descendants that the up-BFS already reached (they render blue,
+  never green — keeps stats/lang_counts coherent).
+- Old step 5b (`_relabel_render_ancestors`, biomass WIP) REMOVED as
+  redundant: the up-BFS is a superset walk and labels everything already.
+- Step 5 (draw all edges among present nodes) kept — now draws form_of
+  edges too, which the sânge chain needs.
+
+Validated so far: 8 synthetic tests in `attic/test_up_bfs.py` (PASS);
+live DB up-BFS from sânge (510955) = sanguinem d1 → sanguis d2 (form_of,
+diacritic_fold) → sangwens d3 → h₁ésh₂r̥ d4 in 4 ms. `test_graph.py`:
+108 non-DB tests pass; 9 DB-integration failures are IDENTICAL on
+committed bcd5baf (mid-closure-rebuild noise + old-shape pins — need
+user's call, biomass session flagged the same).
+
+Status Dec 26 late: COMPLETE and committed. Full fetch_graph + render
+validated for sânge (chain h₁ésh₂r̥ → sangwens → sanguis → sanguinem →
+sânge renders, form_of edge survives prepare_render) and viață/ro
+(86 render nodes vs 81 committed; +5 affix ancestors, all documented
+pruning behaviors unchanged). biomass/en was already over the 1000-node
+cap pre-change (user decision: accept 413s, cap unchanged). The 6 stale
+DB-test pins were recalibrated to the new intended shapes with
+history-attributed notes (rebuild delta vs up-BFS delta) — full suite
+117/117 OK. Scripts: attic/test_up_bfs.py, attic/validate_up_bfs_e2e.py,
+attic/validate_vitata.py, attic/diagnose_pins.py, attic/repro_sanguinem.py.

@@ -1,11 +1,16 @@
-"""Etymology graph generation: precomputed closure -> DOT -> Graphviz PDF.
+"""Etymology graph generation: live up-BFS + precomputed closure -> DOT -> Graphviz PDF.
 
 Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
 - Nodes: the trigger entry (highlighted), ALL its ancestors (any language,
   any depth), every descendant of those ancestors that belongs to one of the
   target (interested) languages, plus the intermediate path nodes needed to
   connect those descendants to the ancestors with real documented edges
-  (rendered greyed out, per user decision).
+  (rendered greyed out, per user decision). Ancestors come from a LIVE
+  upward BFS over the full edges table following EVERY edge type (form_of
+  and affix-role edges included — user decision Dec 26: "any sort of edge
+  should contribute to going up in the initial phase"); the precomputed
+  closure table (affix-filtered, form_of-excluded) is used only for the
+  descendants/relatives phase and the path nodes.
 - Refuse (GraphTooLarge) when the rendered graph would exceed the node cap
   (default 1000, env GRAPH_NODE_CAP; raised from 500 on Dec 26 after measuring
   that productive PIE roots overflow 500 even single-language).
@@ -136,61 +141,55 @@ class GraphvizError(Exception):
     """dot(1) failed, timed out, or was not found."""
 
 
-def _relabel_render_ancestors(nodes, edge_rels, trigger_line_no, node_ids,
-                              stats, lang_counts):
-    """Render-time history reproduction (user decision, biomass->bios session).
+def _up_bfs_ancestors(cur, trigger_line_no, cap):
+    """Live upward BFS over the FULL edges table, following every edge type.
 
-    BFS upward from the trigger over the unfiltered edges (restricted to the
-    node set) and re-label every reached node as an "ancestor". The closure
-    table is affix-filtered, so combining-form ancestors like bio- are not
-    closure-ancestors of the trigger and would otherwise stay green
-    "descendant" — causing prepare_render step 1 to cut the very
-    same-language edges (bio- -> biomass) that draw the chain. Re-labelling
-    them blue marks them as the trigger's upward chain, which step 1
-    preserves.
+    User decision (Dec 26, sânge session): "any sort of edge should
+    contribute to going up in the initial phase" — form_of and affix-role
+    edges included. This replaces the old closure-table ancestor lookup:
+    the closure TABLE stays affix-filtered and form_of-excluded (it
+    materializes all reachable pairs and would explode), but upward
+    membership must not depend on those filters — e.g. sânge(ro) reaches
+    sanguinem(la) via inh, then sanguis(la) via form_of, then itc-pro
+    *sangwens via inh.
 
-    form_of edges are NOT followed: they are lemma<->inflection identity
-    links, not etymological ancestry (same reason closure excludes them).
-    No new nodes are added; membership still comes from the filtered closure.
+    Up-walks follow INCOMING edges (target = current node = the entry
+    carrying the reference), which are few per node; the hub explosion
+    only exists downward (hub sources with many outgoing edges), where
+    fetch_graph step 2 still uses the filtered closure. edges_target_idx
+    serves every hop. Cycle-safe via the seen set; BFS guarantees min
+    depth. Returns {line_no: min hops from the trigger}.
 
-    Mutates nodes' "role" in place and updates stats/lang_counts. Returns
-    the set of re-labelled line_nos.
+    Raises GraphTooLarge when the ancestor set alone exceeds cap (stats
+    are provisional: the descendants phase has not run yet).
     """
-    rev = {}
-    for (s, t), rels in edge_rels.items():
-        if any(rel != "form_of" for rel in rels):
-            rev.setdefault(t, []).append(s)
-    render_ancestors = set()
-    seen_up = {trigger_line_no}
+    ancestors = {}
+    seen = {trigger_line_no}
     frontier = [trigger_line_no]
+    depth = 0
     while frontier:
+        depth += 1
+        cur.execute(
+            """SELECT DISTINCT source_line_no FROM edges
+               WHERE target_line_no = ANY(%s)""",
+            (frontier,),
+        )
         nxt = []
-        for u in frontier:
-            for v in rev.get(u, ()):
-                if v in node_ids and v not in seen_up:
-                    seen_up.add(v)
-                    render_ancestors.add(v)
-                    nxt.append(v)
+        for r in cur.fetchall():
+            v = r["source_line_no"]
+            if v in seen:
+                continue
+            seen.add(v)
+            ancestors[v] = depth
+            nxt.append(v)
+        if len(seen) > cap:
+            raise GraphTooLarge(
+                len(seen), cap,
+                {"ancestors": len(ancestors), "descendants": 0,
+                 "path_nodes": 0, "nodes": len(seen), "lang_counts": {}},
+            )
         frontier = nxt
-    relabelled = set()
-    for r in nodes:
-        ln = r["line_no"]
-        if ln in render_ancestors and r["role"] not in ("ancestor", "trigger"):
-            if r["role"] == "descendant":
-                lc = r["lang_code"]
-                if lc in lang_counts:
-                    lang_counts[lc] -= 1
-                    if lang_counts[lc] <= 0:
-                        del lang_counts[lc]
-                stats["descendants"] = stats.get("descendants", 0) - 1
-            elif r["role"] == "path":
-                stats["path_nodes"] = stats.get("path_nodes", 0) - 1
-            r["role"] = "ancestor"
-            relabelled.add(ln)
-    if relabelled:
-        stats["ancestors"] = stats.get("ancestors", 0) + len(relabelled)
-        stats["render_relabelled"] = len(relabelled)
-    return relabelled
+    return ancestors
 
 
 def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
@@ -210,12 +209,9 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
     """
     cur = conn.cursor(row_factory=dict_row)
 
-    # 1. All ancestors of the trigger (any language, any depth).
-    cur.execute(
-        "SELECT source_line_no, depth FROM closure WHERE target_line_no = %s",
-        (trigger_line_no,),
-    )
-    ancestors = {r["source_line_no"]: r["depth"] for r in cur.fetchall()}
+    # 1. All ancestors of the trigger (any language, any depth) — live
+    #    upward BFS over the full edges table, every edge type (see helper).
+    ancestors = _up_bfs_ancestors(cur, trigger_line_no, cap)
 
     # 2. Descendants of those ancestors in the target languages.
     descendants = {}  # line_no -> target_lang
@@ -227,6 +223,12 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
             (list(ancestors), list(lang_codes)),
         )
         for r in cur.fetchall():
+            # A node the live up-BFS already reached (step 1) renders as a
+            # blue ancestor (step 4 role precedence), never as a green
+            # relative — keep it out of the descendants set so stats and
+            # the caption's per-language counts stay coherent.
+            if r["target_line_no"] in ancestors:
+                continue
             descendants[r["target_line_no"]] = r["target_lang"]
             lang_counts[r["target_lang"]] = lang_counts.get(r["target_lang"], 0) + 1
 
@@ -300,14 +302,15 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
         nodes.append(r)
 
     # 5. Direct edges inside the node set, from the FULL edges table (no
-    #    affix-hub filter). User decision (biomass->bios session): the
-    #    closure TABLE stays affix-filtered, but at render time we draw
-    #    every documented edge whose BOTH endpoints are already in the node
-    #    set, so etymologically-central combining forms (bio-, βιο-) show
-    #    their real links. Node-set membership still comes from the filtered
-    #    closure, so affix hubs are not pulled in — only edges between
-    #    already-present nodes are added. Step 5b re-labels the trigger's
-    #    upward chain so prepare_render step 1 keeps these edges.
+    #    affix-hub filter, form_of included). User decision (biomass->bios
+    #    session): at render time we draw every documented edge whose BOTH
+    #    endpoints are already in the node set, so etymologically-central
+    #    combining forms (bio-, βιο-) and lemma<->inflection identity links
+    #    (sanguis->sanguinem) show their real links. Node-set membership
+    #    comes from the live up-BFS (step 1) plus the filtered closure
+    #    (steps 2-3), so hubs are not pulled in — only edges between
+    #    already-present nodes are added. The up-BFS labels the upward
+    #    chain directly, so prepare_render step 1 keeps these edges.
     #    The relation column feeds stats["edge_rels"] (relation set per edge
     #    pair), consumed by prepare_render's detour pruning via build_dot.
     cur.execute(
@@ -328,10 +331,9 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
             edges.append(pair)
     stats["edge_rels"] = {p: frozenset(rs) for p, rs in edge_rels.items()}
 
-    # 5b. Render-time history reproduction: re-label the trigger's upward
-    #     chain over the unfiltered edges as blue ancestors (see helper).
-    _relabel_render_ancestors(nodes, edge_rels, trigger_line_no, node_ids,
-                              stats, lang_counts)
+    # (The old step 5b render-time relabel pass is gone: the live up-BFS in
+    # step 1 already reaches and labels every upward node — via form_of and
+    # affix-role edges included — so there is nothing left to relabel.)
 
     # 6. Closure data for prepare_render step 2.7 (neologism-crowding
     #    pruning): (a) same-language closure pairs inside the node set —
