@@ -487,11 +487,14 @@ class TestDbIntegration(unittest.TestCase):
         """User-decided render trimming incl. direct-beats-detour pruning,
         pinned on the viețui/ro example (measured Dec 26: 240 raw nodes/291
         edges -> 139/144 without the detour rule -> 93/98 with it -> 91/95
-        with foreign-leaf pruning, step 4). The detour rule supersedes the
+        with foreign-leaf pruning, step 4 -> 83/87 with same-language
+        derivative pruning, step 2.6). The detour rule supersedes the
         earlier pin that biologic(ro)/microbiologie(ro) survive via their
         French chains — user decision, this session: 'biologic to go away is
         fine — we have biologie (fr) > biologie (ro) anyway, one step closer
-        to the original French'."""
+        to the original French'. Step 2.6 likewise supersedes the pin that
+        vitalitate(ro) survives via its French link — user decision:
+        'prune vitalitate because of vital (ro)'."""
         line_no = self.find_entry("viețui", "ro")
         self.assertIsNotNone(line_no)
         nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
@@ -507,15 +510,17 @@ class TestDbIntegration(unittest.TestCase):
                         if n["word"] == word and n["lang_code"] == lang)
 
         self.assertEqual(len(nodes), 240)
-        self.assertEqual(len(n2), 91)
-        self.assertEqual(len(e2), 95)
+        self.assertEqual(len(n2), 83)
+        self.assertEqual(len(e2), 87)
         # detour-rule removals (superseded pin): the direct biologie(fr) ->
         # biologie(ro) edge carries the family's insight
         self.assertNotIn(line_of("biologic"), ids2)
         self.assertNotIn(line_of("microbiologie"), ids2)
         self.assertNotIn(line_of("antibiotic"), ids2)  # biotic(ro) shown directly
-        # non-firing detours still survive via their French link
-        self.assertIn(line_of("vitalitate"), ids2)
+        # step 2.6 (user decision Dec 26): vitalitate(ro) is pruned as a
+        # same-lang derivative of the rendered vital(ro), despite its
+        # vitalité(fr) borrowing link
+        self.assertNotIn(line_of("vitalitate"), ids2)
         self.assertIn(line_of("biologie"), ids2)
         self.assertIn(line_of("biotic"), ids2)
         # only-green-parent nodes are removed (first green per path)
@@ -555,9 +560,14 @@ class TestDbIntegration(unittest.TestCase):
     def test_prepare_render_energie_detours(self):
         """Direct-beats-detour pruning (user decision, Dec 26), pinned on
         energie/ro: measured 227 raw nodes -> 83/86 with the pre-existing
-        trimming -> 67 nodes/70 edges with the detour rule. Literal af/bor
+        trimming -> 67 nodes/70 edges with the detour rule -> 55/55 with
+        same-language derivative pruning (step 2.6). Literal af/bor
         variant: alergen(ro) survives because its same-lang step
-        (allergie -> allergène) is a 'blend', not an 'af'."""
+        (allergie -> allergène) is a 'blend', not an 'af'. Step 2.6
+        (user decision Dec 26, uniform): organic(ro)/organism(ro)/
+        organicitate(ro) are pruned as same-lang derivatives of the
+        rendered organ(ro)/organic(ro) despite their fr/en borrowing
+        links — supersedes the earlier 'direct borrowings survive' pin."""
         line_no = self.find_entry("energie", "ro")
         self.assertIsNotNone(line_no)
         nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
@@ -565,7 +575,7 @@ class TestDbIntegration(unittest.TestCase):
         n_new, e_new = graph.prepare_render(nodes, edges, line_no,
                                             stats["edge_rels"])
         self.assertEqual((len(n_old), len(e_old)), (83, 86))
-        self.assertEqual((len(n_new), len(e_new)), (67, 70))
+        self.assertEqual((len(n_new), len(e_new)), (55, 55))
         w_new = {(n["word"], n["lang_code"]) for n in n_new}
         # detour targets and their grey parents are gone
         for w in [("inorganic", "ro"), ("inorganique", "fr"),
@@ -577,9 +587,14 @@ class TestDbIntegration(unittest.TestCase):
                   ("orgasmic", "ro"), ("orgasmique", "fr"),
                   ("orgiac", "ro"), ("orgiaque", "fr")]:
             self.assertNotIn(w, w_new)
+        # step 2.6 same-lang derivatives of rendered words are gone too
+        # (user decision Dec 26, uniform — supersedes the old
+        # 'direct borrowings survive' pin for these)
+        for w in [("organic", "ro"), ("organism", "ro"), ("organicitate", "ro")]:
+            self.assertNotIn(w, w_new)
         # direct borrowings and non-firing detours survive
-        for w in [("energie", "ro"), ("organic", "ro"), ("organicitate", "ro"),
-                  ("bioenergie", "ro"), ("organism", "ro"), ("alergen", "ro"),
+        for w in [("energie", "ro"),
+                  ("bioenergie", "ro"), ("alergen", "ro"),
                   ("alergie", "ro"), ("entropie", "ro"), ("orgasm", "ro"),
                   ("orgie", "ro"), ("ergonomie", "ro")]:
             self.assertIn(w, w_new)
@@ -603,14 +618,15 @@ class TestDbIntegration(unittest.TestCase):
         node in the viață/ro graph although only ro is interested. Step 4
         (foreign-leaf pruning) must leave no leaf outside the interested
         languages. Measured: 90/94 before -> 88/91 after (vivacité(fr) and,
-        cascading, vivacitas(la) removed)."""
+        cascading, vivacitas(la) removed) -> 76/77 with same-language
+        derivative pruning (step 2.6, user decision Dec 26)."""
         line_no = self.find_entry("viață", "ro")
         self.assertIsNotNone(line_no)
         nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
         trigger = next(n for n in nodes if n["role"] == "trigger")
         n2, e2 = graph.prepare_render(nodes, edges, trigger["line_no"],
                                       stats["edge_rels"], lang_codes=["ro"])
-        self.assertEqual((len(n2), len(e2)), (88, 91))
+        self.assertEqual((len(n2), len(e2)), (76, 77))
         out = {}
         for s, t in e2:
             out.setdefault(s, set()).add(t)
@@ -707,6 +723,7 @@ def detour_graph(**kw):
     direct = kw.get("direct", True)
     af_rel = kw.get("af_rel", "af")
     detour_rel = kw.get("detour_rel", "bor")
+    direct_rel = kw.get("direct_rel", "bor")
     nodes = [
         {"line_no": 1, "word": "*wrǵ-", "lang_code": "ine-pro", "role": "ancestor"},
         {"line_no": 2, "word": "energie", "lang_code": "ro", "role": "trigger"},
@@ -720,13 +737,14 @@ def detour_graph(**kw):
             (5, 6): {detour_rel}}
     if direct:
         edges.append((3, 4))
-        rels[(3, 4)] = {"bor"}
+        rels[(3, 4)] = {direct_rel}
     return nodes, edges, {k: frozenset(v) for k, v in rels.items()}
 
 
 class TestDetourPruning(unittest.TestCase):
-    """Direct-beats-detour pruning (prepare_render step 2.5, literal af/bor
-    variant, user decision Dec 26) on synthetic graphs."""
+    """Direct-beats-detour pruning (prepare_render step 2.5; same-lang step
+    literal 'af', cross-lang edges the BORROW_RELS family {bor, ubor, lbor},
+    user decisions Dec 26) on synthetic graphs."""
 
     def run_pr(self, nodes, edges, rels, trigger=2):
         n2, e2 = graph.prepare_render(nodes, edges, trigger, rels)
@@ -759,6 +777,28 @@ class TestDetourPruning(unittest.TestCase):
         nodes, edges, rels = detour_graph(detour_rel="der")
         ids, e2 = self.run_pr(nodes, edges, rels)
         self.assertIn(6, ids)
+
+    def test_ubor_direct_edge_fires(self):
+        # borrowing family (user decision Dec 26): an unadapted-borrowing
+        # direct edge fires the triangle, like literal 'bor'
+        # (the cinquecento(it) -ubor-> cinquecento(ro) case)
+        nodes, edges, rels = detour_graph(direct_rel="ubor")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertNotIn(6, ids)
+        self.assertNotIn((5, 6), e2)
+
+    def test_lbor_detour_edge_fires(self):
+        # learned-borrowing detour edge also fires
+        nodes, edges, rels = detour_graph(detour_rel="lbor")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertNotIn(6, ids)
+
+    def test_der_direct_edge_no_fire(self):
+        # 'der' is not in the borrowing family: no fire
+        nodes, edges, rels = detour_graph(direct_rel="der")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(6, ids)
+        self.assertIn((5, 6), e2)
 
     def test_w3_other_child_keeps_w1_w3(self):
         # w3 has a second child in another language whose triangle does not
@@ -814,6 +854,132 @@ class TestDetourPruning(unittest.TestCase):
         ids = {n["line_no"] for n in n2}
         self.assertIn(6, ids)
         self.assertIn((5, 6), set(e2))
+
+
+def form_of_graph(link_rel="form_of"):
+    """Synthetic lemma<->inflection graph mirroring the cântar/ro case-3
+    shape: 3 centenarius(la, ancestor) -> 2 cântar(ro, trigger) direct;
+    3 -link-> 4 centenarium(la, path) [the lemma<->inflection link];
+    4 -der-> 5 καντάρι(el, path) -> 2. The 3->4 edge is same-language with
+    mixed roles (ancestor->path), so step 1 cuts it unless it is a
+    form_of identity link."""
+    nodes = [
+        {"line_no": 2, "word": "cântar", "lang_code": "ro", "role": "trigger"},
+        {"line_no": 3, "word": "centenarius", "lang_code": "la", "role": "ancestor"},
+        {"line_no": 4, "word": "centenarium", "lang_code": "la", "role": "path"},
+        {"line_no": 5, "word": "καντάρι", "lang_code": "el", "role": "path"},
+    ]
+    edges = [(3, 2), (3, 4), (4, 5), (5, 2)]
+    rels = {(3, 2): frozenset({"der"}), (3, 4): frozenset({link_rel}),
+            (4, 5): frozenset({"der"}), (5, 2): frozenset({"der"})}
+    return nodes, edges, rels
+
+
+class TestFormOfEdges(unittest.TestCase):
+    """form_of lemma<->inflection identity links (build_edges pass 3,
+    Dec 26) are exempt from the step-1 same-language cuts so the link
+    stays visible (case 3: centenarium should point to centenarius)."""
+
+    def run_pr(self, nodes, edges, rels):
+        n2, e2 = graph.prepare_render(nodes, edges, 2, rels)
+        return {n["line_no"] for n in n2}, set(e2)
+
+    def test_form_of_link_kept_despite_same_lang_mixed_roles(self):
+        nodes, edges, rels = form_of_graph()
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertEqual(ids, {2, 3, 4, 5})
+        self.assertIn((3, 4), e2)          # the identity link survives
+
+    def test_same_edge_with_der_relation_is_cut(self):
+        # control: the same same-lang ancestor->path edge with a derivation
+        # relation is cut by step 1 (proves the exemption is form_of-specific)
+        nodes, edges, rels = form_of_graph(link_rel="der")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertNotIn((3, 4), e2)
+
+    def test_no_edge_rels_still_cuts(self):
+        # backward compatible: without edge_rels there is no form_of signal
+        nodes, edges, _rels = form_of_graph()
+        n2, e2 = graph.prepare_render(nodes, edges, 2)
+        self.assertNotIn((3, 4), set(e2))
+
+
+class TestSameLangDerivativePruning(unittest.TestCase):
+    """Step 2.6 (user decision Dec 26): a green node whose same-language
+    parent is also a rendered green node is pruned as redundant —
+    vitalitate(ro) because of vital(ro); viperin(ro) has no ro parent and
+    stays. form_of identity links are exempt."""
+
+    def vital_graph(self, link_rel="af<surf>", chain=False):
+        """1 ancestor(ine-pro) -> 2 trigger(ro); 1 -> 3 vitalis(la, path);
+        3 -> 4 vital(fr, path) -> 5 vital(ro, green) [bor];
+        3 -af-> 6 vitalitas(la, path) -lbor-> 7 vitalité(fr, path)
+        -bor-> 8 vitalitate(ro, green); 5 -link-> 8 [same-lang ro].
+        chain=True adds 9 vitalitatete(ro, green): 8 -af-> 9, 7 -bor-> 9."""
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "viață", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "vitalis", "lang_code": "la", "role": "path"},
+            {"line_no": 4, "word": "vital", "lang_code": "fr", "role": "path"},
+            {"line_no": 5, "word": "vital", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 6, "word": "vitalitas", "lang_code": "la", "role": "path"},
+            {"line_no": 7, "word": "vitalité", "lang_code": "fr", "role": "path"},
+            {"line_no": 8, "word": "vitalitate", "lang_code": "ro", "role": "descendant"},
+        ]
+        edges = [(1, 2), (1, 3), (3, 4), (4, 5), (3, 6), (6, 7), (7, 8), (5, 8)]
+        rels = {(1, 2): frozenset({"root"}), (1, 3): frozenset({"der"}),
+                (3, 4): frozenset({"der"}), (4, 5): frozenset({"bor"}),
+                (3, 6): frozenset({"af"}), (6, 7): frozenset({"lbor"}),
+                (7, 8): frozenset({"bor"}), (5, 8): frozenset({link_rel})}
+        if chain:
+            nodes.append({"line_no": 9, "word": "vitalitatete", "lang_code": "ro",
+                          "role": "descendant"})
+            edges += [(8, 9), (7, 9)]
+            rels[(8, 9)] = frozenset({"af"})
+            rels[(7, 9)] = frozenset({"bor"})
+        return nodes, edges, rels
+
+    def run_pr(self, nodes, edges, rels, trigger=2):
+        n2, e2 = graph.prepare_render(nodes, edges, trigger, rels)
+        return {n["line_no"] for n in n2}, set(e2)
+
+    def test_same_lang_derivative_pruned_parent_stays(self):
+        nodes, edges, rels = self.vital_graph()
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertNotIn(8, ids)                  # vitalitate pruned
+        self.assertIn(5, ids)                     # vital stays rendered
+        self.assertEqual(ids, {1, 2, 3, 4, 5})     # vitalitas/vitalité dangle out
+
+    def test_form_of_link_exempt(self):
+        nodes, edges, rels = self.vital_graph(link_rel="form_of")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(8, ids)                     # identity link, not derivation
+        self.assertIn((5, 8), e2)
+
+    def test_chain_collapses_onto_highest_rendered_ancestor(self):
+        nodes, edges, rels = self.vital_graph(chain=True)
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertNotIn(8, ids)
+        self.assertNotIn(9, ids)                  # chain below vital also gone
+        self.assertIn(5, ids)
+
+    def test_no_same_lang_parent_stays(self):
+        # viperin shape: green node with only cross-lang parents
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "viață", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "vipera", "lang_code": "la", "role": "path"},
+            {"line_no": 4, "word": "viperă", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 5, "word": "viperinus", "lang_code": "la", "role": "path"},
+            {"line_no": 6, "word": "viperin", "lang_code": "ro", "role": "descendant"},
+        ]
+        edges = [(1, 2), (1, 3), (3, 4), (3, 5), (5, 6)]
+        rels = {(1, 2): frozenset({"root"}), (1, 3): frozenset({"root"}),
+                (3, 4): frozenset({"inh"}), (3, 5): frozenset({"af"}),
+                (5, 6): frozenset({"uder"})}
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertEqual(ids, {1, 2, 3, 4, 5, 6})  # viperin stays
+        self.assertIn((5, 6), e2)
 
 
 def leaf_graph():

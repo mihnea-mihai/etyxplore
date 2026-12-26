@@ -598,3 +598,64 @@ if wanted.
   rebuild, the TEST_CASES session re-verifies DB-integration tests and
   the TEST_CASES.md graphs; the :5000 server needs a restart (user's
   word) before it serves the new graph.py.
+
+## TEST_CASES.md session breadcrumb (Dec 26, later same day)
+
+All four static/TEST_CASES.md items resolved (user decisions in parentheses):
+
+1. viață [ro] viperin — **kept rendered** (user: "keep viperin"; case closed,
+   no rule needed — viperin has no same-lang ro parent).
+2. viață [ro] vitalitate — **pruned because of vital(ro)** via new
+   prepare_render **step 2.6** (`_prune_same_lang_derivatives`): a green node
+   whose same-lang parent is also a rendered green node is redundant.
+   Uniform per user decision — also prunes supraviețui/multivitamină/
+   criobiologie/decanat/materialism/organic/organism/organicitate etc.
+   (user saw the full list incl. the organic conflict with the old
+   "direct borrowings survive" pin and chose uniform). form_of edges exempt;
+   gated on edge_rels like step 2.5; runs after detours; fixpoint chain
+   collapse; connectivity re-prune.
+3. cântar [ro] centenarium→centenarius — handled by the form_of session
+   (commit d56a459: lemma→inflection edges, excluded from closure); this
+   session added the **step-1 exemption keeping relation='form_of' edges
+   from same-lang cuts** so the link stays visible + TestFormOfEdges.
+   User decision (relayed): NO foreign-leaf exemption for form_of-only leaves.
+4. cântar [ro] cinquecentist — **pruned** via step 2.5 cross-lang relation
+   family **BORROW_RELS={bor,ubor,lbor}** (was literal 'bor'; same-lang step
+   stays literal 'af'). Mother/fr collateral (matricule, métropolitain
+   chains) accepted by user.
+
+State: graph.py + test_graph.py + build_edges.py + etymology_only_languages.csv
+**committed at session conclusion** (Dec 26, see git log; static/TEST_CASES.md
+left untracked as the user's file). 101 tests OK; pins updated: viețui/ro 83/87, energie/ro
+no-rels 83/86 (unchanged) / with-rels 55/55, viață/ro 76/77; verified via
+real PDF renders (viață [ro] 76 nodes: viperin/viperă/vital rendered,
+vitalitate pruned; cântar [ro] 67 nodes: cinquecentist pruned, cinquecento
+rendered). **After the form_of rebuild these DB pins must be re-measured**
+(edges/closure change) and the TEST_CASES graphs re-checked; restart the
+:5000 server (user's word) to serve the new graph.py. The rebuild itself is
+independent of these render-time changes — runbook in "Form_of edges" above;
+the form_of session has concluded, so whoever runs it uses that runbook.
+
+### Etymology-only language parent mapping (later same session)
+
+User pointed at Wiktionary:List of languages/special#Etymology-only_languages
+(Module:etymology_languages/data): etymology-only codes (gkm, grc-koi,
+la-med, … — 749 codes) have no entries in the dump; their words live under
+the parent full language. Saved as **etymology_only_languages.csv** (repo
+root, committable; columns code,name,parent_code,ancestors_code; parsed from
+the module wikitext with a brace/comment-aware parser, validated against the
+raw module). Wired into **build_edges.py** (committed together with this
+session's graph.py changes; sits on top of the form_of session's committed
+d56a459): `PARENT_CODE` + `parent_chain()`
+loaded from the CSV; `EntryLookup.resolve` now walks [own code] + parent
+chain nearest-first (`_resolve_in_code` per code, ambiguity policy
+preserved, parent hits labelled `lang_parent:<code>:...` in match_type);
+pass-1 pair collection also collects parent-code pairs so the bulk lookup
+contains the parent entries. Parked prototypes inherit via
+`from build_edges import EntryLookup, ...`. Measured on a 2% TABLESAMPLE:
+2.1% of refs use etym-only codes, 0% resolve today, **36.7% of those newly
+resolve** via parents (la-lat→la, fa-cls→fa, gkm→grc, grc-koi→grc …;
+~60k edges extrapolated). Takes effect at the pending rebuild. NOTE:
+carte/hârtie (TEST_CASES) still does NOT resolve — grc has no
+χαρτί/χαρτίον entries either; that case remains data-limited (user was
+informed; doublet route explicitly dropped by user).

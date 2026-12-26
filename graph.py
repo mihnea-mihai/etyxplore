@@ -18,8 +18,9 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   detour through w1's same-language af-derivative (w1 -af-> w3 in the same
   language, then w3 -bor-> w4 into the same target language) is cut — w4 is
   just the borrowing of a derivative of a word whose own target-language
-  borrowing is already shown. Render-time only (prepare_render step 2.5,
-  literal af/bor variant); needs the relation sets in stats["edge_rels"].
+  borrowing is already shown. Render-time only (prepare_render step 2.5;
+  same-lang step literal 'af', cross-lang edges the BORROW_RELS family);
+  needs the relation sets in stats["edge_rels"].
 - Foreign-leaf pruning (user decision, Dec 26): after all other trimming no
   leaf node (out-degree 0) remains whose language is not one of the
   interested languages — the trigger excepted (prepare_render step 4,
@@ -62,6 +63,13 @@ AFFIX_POS = ("suffix", "prefix", "interfix", "circumfix", "infix", "combining_fo
 AFFIX_ROLES = ("suffix", "prefix", "infix", "circumfix", "interfix")
 AFFIX_ROLE_RE = r"^\+(suf|pre|suffix|prefix|infix|affix|af|circumfix|interfix)$"
 # --- end copy ---
+
+# Borrowing-relation family accepted on the cross-language edges of the
+# direct-beats-detour triangle (user decision, Dec 26: widened from literal
+# 'bor' so unadapted/learned borrowings fire too — e.g. the cinquecento(it)
+# -ubor-> cinquecento(ro) direct edge vs the cinquecentista(it) -bor->
+# cinquecentist(ro) detour). The same-language step stays literal 'af'.
+BORROW_RELS = frozenset({"bor", "ubor", "lbor"})
 
 GRAPH_NODE_CAP = int(os.environ.get("GRAPH_NODE_CAP", "1000"))
 DOT_TIMEOUT = int(os.environ.get("GRAPHVIZ_TIMEOUT", "120"))
@@ -367,10 +375,13 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
 
     1. Same-language edges are cut except (a) edges on the trigger's upward
        chain (both endpoints ancestors/trigger — "you need it to go up"),
-       (b) edges starting at the trigger (its downward links), and (c) grey
+       (b) edges starting at the trigger (its downward links), (c) grey
        connective tissue: same-language edges between path-role nodes in
        non-target languages (kept so dual-parentage cognates like
-       biologic(ro) survive via their French chains — user choice Dec 26).
+       biologic(ro) survive via their French chains — user choice Dec 26),
+       and (d) form_of lemma<->inflection identity links (never cut —
+       user decision Dec 26, coordinated with the build_edges pass-3
+       session; the case-3 goal is that this link stays visible).
        Ancestor->cloud and green-sourced same-language edges are cut.
     2. First-green-per-path node pruning: a target-language (green,
        role=descendant) node survives only if some path from the trigger's
@@ -391,8 +402,18 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
        w1->w3 too when w3 dangles without them (iterated to a fixpoint, so
        chained detours lose their intermediate grey nodes; w3's non-detour
        children keep their route). Then re-run the connectivity prune.
-       Literal af/bor variant: a same-lang step with another relation
-       (e.g. 'blend', as in allergie->allergène) does not fire.
+       Relation matching (user decision, Dec 26): the same-lang step stays
+       literal 'af' (a same-lang step with another relation, e.g. 'blend',
+       as in allergie->allergène, does not fire); the two cross-lang edges
+       accept the BORROW_RELS family {bor, ubor, lbor} instead of literal
+       'bor' only, so unadapted/learned borrowings fire too (e.g. the
+       cinquecento(it) -ubor-> cinquecento(ro) direct edge against the
+       cinquecentista(it) -bor-> cinquecentist(ro) detour).
+    2.6 Same-language derivative pruning (user decision, Dec 26): a green
+       node whose same-language parent is also a rendered green node is
+       pruned as redundant — vitalitate(ro) because of vital(ro);
+       viperin(ro) has no ro parent and stays. See
+       _prune_same_lang_derivatives.
     3. Transitive reduction on the final graph.
     4. Foreign-leaf pruning (user decision, Dec 26): no leaf node
        (out-degree 0) remains whose lang_code is not one of the interested
@@ -414,6 +435,14 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
     # 1. same-language edge cuts
     kept_edges = []
     for s, t in edges:
+        # lemma<->inflection identity links (relation 'form_of', from
+        # build_edges pass 3, Dec 26): never cut — they are not derivation
+        # clutter, they are the case-3 link itself ("centenarium should
+        # point to centenarius"). Inert until form_of edges exist in the
+        # DB; all later steps (detours, TR, foreign-leaf) still apply.
+        if edge_rels and "form_of" in edge_rels.get((s, t), ()):
+            kept_edges.append((s, t))
+            continue
         if byid[s]["lang_code"] == byid[t]["lang_code"]:
             if (s in chain and t in chain) or s == trigger_line_no:
                 pass  # keep: upward chain / trigger's downward links
@@ -461,6 +490,22 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
         alive, living = _prune_detours(
             byid, alive, living, trigger_line_no, edge_rels)
 
+    # 2.6 same-language derivative pruning (user decision, Dec 26): a
+    # target-language (green) node whose same-language parent is also a
+    # rendered green node is redundant — vitalitate(ro) because of
+    # vital(ro); viperin(ro) has no ro parent and stays. Parent links are
+    # read from the FETCHED edges (step 1 cuts same-lang green->green
+    # edges, so the living graph no longer shows them); form_of identity
+    # links are exempt (they are the case-3 link, not derivation). Runs
+    # after detour pruning so "rendered parent" means post-detour
+    # survival. Fixpoint: a same-lang derivative chain collapses onto its
+    # highest rendered ancestor; then connectivity re-prune. Gated on
+    # edge_rels like step 2.5 (backward compatible; the form_of exemption
+    # needs the relation sets).
+    if edge_rels:
+        alive, living = _prune_same_lang_derivatives(
+            byid, alive, living, trigger_line_no, edge_rels, edges)
+
     nodes_out = [n for n in nodes if n["line_no"] in alive]
     edges_out = living
 
@@ -481,9 +526,11 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
 
 
 def _prune_detours(byid, alive, edges, trigger_line_no, edge_rels):
-    """Direct-beats-detour pruning (user decision, Dec 26), literal af/bor
-    variant — see prepare_render's docstring step 2.5. Operates on the
-    living graph (post same-lang cuts, post first-green + connectivity).
+    """Direct-beats-detour pruning (user decision, Dec 26) — see
+    prepare_render's docstring step 2.5. Same-language step stays literal
+    'af'; the two cross-language edges accept the BORROW_RELS family
+    (widened from literal 'bor' on Dec 26). Operates on the living graph
+    (post same-lang cuts, post first-green + connectivity).
     Returns (alive, edges) after cutting the detour edges and re-running
     the undirected connectivity prune from the trigger."""
     out = {}
@@ -510,8 +557,8 @@ def _prune_detours(byid, alive, edges, trigger_line_no, edge_rels):
                 continue  # w4 must be a green target-language node
             if n4["lang_code"] == n3["lang_code"]:
                 continue  # w3->w4 cross-language
-            if "bor" not in rels(w3, w4):
-                continue
+            if not (rels(w3, w4) & BORROW_RELS):
+                continue  # w3->w4 must be a borrowing-family edge
             for w2 in out.get(w1, ()):
                 if w2 == w4:
                     continue
@@ -522,8 +569,8 @@ def _prune_detours(byid, alive, edges, trigger_line_no, edge_rels):
                     continue
                 if n1["lang_code"] == n2["lang_code"]:
                     continue  # w1->w2 cross-language
-                if "bor" not in rels(w1, w2):
-                    continue
+                if not (rels(w1, w2) & BORROW_RELS):
+                    continue  # w1->w2 must be a borrowing-family edge
                 detours.append((w1, w3, w4))
                 break
 
@@ -569,6 +616,62 @@ def _prune_detours(byid, alive, edges, trigger_line_no, edge_rels):
     alive &= seen
     edges = [(s, t) for s, t in edges if s in alive and t in alive]
     return alive, edges
+
+
+def _prune_same_lang_derivatives(byid, alive, living, trigger_line_no,
+                                 edge_rels, fetched_edges):
+    """Same-language derivative pruning (prepare_render step 2.6, user
+    decision Dec 26). A target-language (green, role=descendant) node
+    whose same-language parent is also a rendered green node is redundant
+    — vitalitate(ro) because of vital(ro); viperin(ro) has no ro parent
+    and stays. Parent links are read from the FETCHED edges (step 1 cuts
+    same-lang green->green edges, so the living graph no longer shows
+    them); form_of identity links are exempt (case-3 link, not
+    derivation). Runs after detour pruning so "rendered parent" means
+    post-detour survival. Fixpoint: a same-lang derivative chain
+    collapses onto its highest rendered ancestor. Then the undirected
+    connectivity prune from the trigger re-runs. Returns (alive, edges).
+    """
+    sl_parents = {}
+    for s, t in fetched_edges:
+        if s not in byid or t not in byid:
+            continue
+        if byid[s]["lang_code"] != byid[t]["lang_code"]:
+            continue
+        if edge_rels and "form_of" in edge_rels.get((s, t), ()):
+            continue  # identity link, not derivation
+        sl_parents.setdefault(t, set()).add(s)
+
+    def green(nid):
+        return byid[nid]["role"] == "descendant"
+
+    kept = set(alive)
+    while True:
+        doomed = {v for v in kept if green(v)
+                  and any(green(u) and u in kept
+                          for u in sl_parents.get(v, ()))}
+        if not doomed:
+            break
+        kept -= doomed
+    if kept == alive:
+        return alive, living
+    edges = [(s, t) for s, t in living if s in kept and t in kept]
+    # connectivity re-prune (undirected) from the trigger
+    und = {}
+    for s, t in edges:
+        und.setdefault(s, set()).add(t)
+        und.setdefault(t, set()).add(s)
+    seen = {trigger_line_no}
+    stack = [trigger_line_no]
+    while stack:
+        u = stack.pop()
+        for v in und.get(u, ()):
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    kept &= seen
+    edges = [(s, t) for s, t in edges if s in kept and t in kept]
+    return kept, edges
 
 
 def _prune_foreign_leaves(nodes, edges, trigger_line_no, lang_codes):

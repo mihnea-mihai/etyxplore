@@ -52,7 +52,9 @@ etymology_template_types (FK parent of edges.template_name), since
 build_db.py's registry only covers distinct etymology_templates names.
 """
 
+import csv
 import json
+import os
 import re
 import time
 import unicodedata
@@ -63,6 +65,51 @@ import psycopg
 DB_NAME = "etygraph"
 PROGRESS_EVERY = 200_000
 COPY_BATCH = 100_000
+
+# ---------------------------------------------------------------------------
+# Etymology-only language parent mapping
+# ---------------------------------------------------------------------------
+# Wiktionary's "etymology-only languages" (Module:etymology_languages/data,
+# section "Etymology-only languages" of Wiktionary:List of languages/special)
+# are codes like gkm (Medieval Greek) or grc-koi (Koine Greek) that have NO
+# entries of their own in the wiktextract dump — the dump catalogs their
+# words under the parent full language (grc = Ancient Greek, la = Latin, ...).
+# etymology_only_languages.csv (repo root, generated from the module wikitext)
+# maps each such code to its parent code; refs pointing at an etymology-only
+# code fall back to querying the parent chain (nearest first), so e.g. edges
+# pointing to gkm or grc-koi in reality query Ancient Greek (grc) entries.
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+PARENT_CODE_CSV = os.path.join(_THIS_DIR, "etymology_only_languages.csv")
+
+
+def _load_parent_codes(path=PARENT_CODE_CSV):
+    mapping = {}
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            for row in csv.DictReader(f):
+                code = (row.get("code") or "").strip()
+                parent = (row.get("parent_code") or "").strip()
+                if code and parent:
+                    mapping[code] = parent
+    except OSError:
+        pass  # mapping file absent: no parent fallback (backward compatible)
+    return mapping
+
+
+PARENT_CODE = _load_parent_codes()
+
+
+def parent_chain(code, limit=12):
+    """Nearest-first parent codes for an etymology-only language code."""
+    chain, cur, seen = [], code, {code}
+    for _ in range(limit):
+        nxt = PARENT_CODE.get(cur)
+        if not nxt or nxt in seen:
+            break
+        chain.append(nxt)
+        seen.add(nxt)
+        cur = nxt
+    return chain
 
 # Entries carrying form_of in their trimmed senses. The jsonb containment
 # prefilter matches any senses array with at least one element whose
@@ -414,57 +461,78 @@ class EntryLookup:
     def get(self, lang_code: str, word: str) -> list[tuple]:
         return self.data.get((lang_code, word), [])
 
+    def _resolve_in_code(self, code: str, ref: Ref, source_pos: str,
+                         match_prefix: str = ""):
+        """Try one language code: exact + reconstruction variants, then the
+        diacritic-fold fallback when the code is flagged. Returns
+        (resolved, decided): decided=True when this code produced matches
+        (resolved, or ambiguous -> no edges per policy); decided=False when
+        nothing matched here, so the caller may try the next (parent) code.
+        match_prefix labels parent-code hits (e.g. 'lang_parent:grc:')."""
+        for variant in try_reconstruction_variants(ref.word):
+            matches = self.get(code, variant)
+            if not matches:
+                continue
+
+            match_type = match_prefix + ("exact" if variant == ref.word else "reconstruction")
+
+            if len(matches) == 1:
+                return [(matches[0][0], match_type)], True
+
+            disambiguated = self._disambiguate(matches, ref, source_pos)
+            if disambiguated and len(disambiguated) == 1:
+                return [(disambiguated[0][0], match_type)], True
+
+            # Still ambiguous: no edges created
+            self.ambiguous_count += 1
+            return [], True
+
+        # Exact missed: try diacritic-folded fallback for flagged languages
+        if code in self.diacritic_codes:
+            folded = fold_diacritics(ref.word)
+            if folded != ref.word:
+                for variant in try_reconstruction_variants(folded):
+                    matches = self.get(code, variant)
+                    if not matches:
+                        continue
+
+                    match_type = match_prefix + "diacritic_fold"
+                    if variant != folded:
+                        match_type += "_reconstruction"
+
+                    if len(matches) == 1:
+                        return [(matches[0][0], match_type)], True
+
+                    disambiguated = self._disambiguate(matches, ref, source_pos)
+                    if disambiguated and len(disambiguated) == 1:
+                        return [(disambiguated[0][0], match_type)], True
+
+                    # Still ambiguous: no edges created
+                    self.ambiguous_count += 1
+                    return [], True
+        return None, False
+
     def resolve(self, ref: Ref, source_pos: str = "") -> list[tuple[int, str]]:
         """Resolve a reference to entry line_nos.
+
+        Tries the ref's own lang_code first (exact + reconstruction variants,
+        then diacritic fold when flagged), then walks the etymology-only
+        parent chain (PARENT_CODE) nearest-first — refs pointing at codes
+        with no entries of their own (gkm, grc-koi, ...) query the parent
+        full language instead. Parent-code hits are labelled
+        'lang_parent:<code>:...' in match_type.
 
         Returns a list of (line_no, match_type) tuples. When the reference
         is ambiguous (multiple candidates remain after all disambiguation
         attempts), returns an empty list and increments ambiguous_count —
         NO edges are created for ambiguous references.
         """
-        # Try exact + reconstruction variants first
-        for variant in try_reconstruction_variants(ref.word):
-            matches = self.get(ref.lang_code, variant)
-            if not matches:
-                continue
-
-            match_type = "exact" if variant == ref.word else "reconstruction"
-
-            if len(matches) == 1:
-                return [(matches[0][0], match_type)]
-
-            disambiguated = self._disambiguate(matches, ref, source_pos)
-            if disambiguated and len(disambiguated) == 1:
-                return [(disambiguated[0][0], match_type)]
-
-            # Still ambiguous: no edges created
-            self.ambiguous_count += 1
-            return []
-
-        # Exact missed: try diacritic-folded fallback for flagged languages
-        if ref.lang_code in self.diacritic_codes:
-            folded = fold_diacritics(ref.word)
-            if folded != ref.word:
-                for variant in try_reconstruction_variants(folded):
-                    matches = self.get(ref.lang_code, variant)
-                    if not matches:
-                        continue
-
-                    match_type = "diacritic_fold"
-                    if variant != folded:
-                        match_type = "diacritic_fold_reconstruction"
-
-                    if len(matches) == 1:
-                        return [(matches[0][0], match_type)]
-
-                    disambiguated = self._disambiguate(matches, ref, source_pos)
-                    if disambiguated and len(disambiguated) == 1:
-                        return [(disambiguated[0][0], match_type)]
-
-                    # Still ambiguous: no edges created
-                    self.ambiguous_count += 1
-                    return []
-
+        codes = [ref.lang_code] + parent_chain(ref.lang_code)
+        for i, code in enumerate(codes):
+            prefix = "" if i == 0 else f"lang_parent:{code}:"
+            resolved, decided = self._resolve_in_code(code, ref, source_pos, prefix)
+            if decided:
+                return resolved if resolved is not None else []
         return []
 
     def _disambiguate(self, matches: list[tuple], ref: Ref,
@@ -574,16 +642,20 @@ def build_edges():
                 continue
             for ref in extract_refs(name, args):
                 if ref.lang_code and ref.word:
-                    unique_pairs.add((ref.lang_code, ref.word))
-                    if ref.word.startswith("*"):
-                        unique_pairs.add((ref.lang_code, ref.word[1:]))
-                    # Also collect diacritic-folded variant for flagged languages
-                    if ref.lang_code in diacritic_codes:
-                        folded = fold_diacritics(ref.word)
-                        if folded != ref.word:
-                            unique_pairs.add((ref.lang_code, folded))
-                            if folded.startswith("*"):
-                                unique_pairs.add((ref.lang_code, folded[1:]))
+                    # Collect the ref's own code plus etymology-only parent
+                    # codes, so the bulk lookup can resolve parent fallbacks
+                    # (refs pointing at gkm/grc-koi/... query grc/la/... entries).
+                    for code in [ref.lang_code] + parent_chain(ref.lang_code):
+                        unique_pairs.add((code, ref.word))
+                        if ref.word.startswith("*"):
+                            unique_pairs.add((code, ref.word[1:]))
+                        # Also collect diacritic-folded variant for flagged languages
+                        if code in diacritic_codes:
+                            folded = fold_diacritics(ref.word)
+                            if folded != ref.word:
+                                unique_pairs.add((code, folded))
+                                if folded.startswith("*"):
+                                    unique_pairs.add((code, folded[1:]))
             if processed % PROGRESS_EVERY == 0:
                 print(f"  {processed:,} templates, {len(unique_pairs):,} unique pairs "
                       f"[{time.perf_counter()-t1:.1f}s]", flush=True)
