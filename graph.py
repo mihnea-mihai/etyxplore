@@ -48,12 +48,14 @@ edges must come from exactly the filtered graph the closure table was built
 from, otherwise the PDF would show edges the closure does not know about.
 """
 
+import io
 import os
 import shutil
 import subprocess
 from collections import deque
 
 from psycopg.rows import dict_row
+from pypdf import PdfReader, PdfWriter
 
 # --- copied verbatim from build_closure.py (keep in sync!) ---
 AFFIX_POS = ("suffix", "prefix", "interfix", "circumfix", "infix", "combining_form")
@@ -729,6 +731,38 @@ def render_pdf(dot_src, timeout=DOT_TIMEOUT):
         msg = proc.stderr.decode("utf-8", "replace").strip()
         raise GraphvizError(msg or f"dot exited with code {proc.returncode}")
     return proc.stdout
+
+
+def graph_title(word, lang_code, lang_codes):
+    """Tab title for the graph PDF: "word (lang_code) [lang_codes]" (user
+    decision, Dec 26) — e.g. 'mother (en) [fr, de]', target languages
+    comma-separated inside the brackets.
+
+    Browsers show the PDF's internal /Title metadata as the tab title (the
+    Content-Disposition filename has no effect on it), and graphviz emits no
+    document metadata at all — so without set_pdf_title() the tab title falls
+    back to the URL path ('graph').
+    """
+    word_part = f"{word} " if word else ""
+    return f"{word_part}({lang_code or '?'}) [{', '.join(lang_codes)}]"
+
+
+def set_pdf_title(pdf, title):
+    """Return `pdf` bytes with the document /Title metadata set to `title`.
+
+    This is what puts the word (lang) [langs] string in the browser tab.
+    pypdf re-serializes the document (content streams are copied through
+    unchanged) and handles the PDF string encoding, so non-ASCII words
+    (UTF-16BE) round-trip correctly. Raises on unparseable input — the
+    route degrades to the untitled PDF rather than failing the request.
+    """
+    reader = PdfReader(io.BytesIO(pdf))
+    writer = PdfWriter()
+    writer.clone_document_from_reader(reader)
+    writer.add_metadata({"/Title": title})
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
 
 
 def transitive_reduction(node_ids, edges):

@@ -425,6 +425,15 @@ def graph_view():
     except etymgraph.GraphvizError as e:
         return render_template("graph_error.html", message=str(e)), 500
 
+    # Browser tab title comes from the PDF's /Title metadata (graphviz emits
+    # none, so without this the tab shows the URL path 'graph'); the
+    # Content-Disposition filename has no effect on the tab title.
+    title = etymgraph.graph_title(row["word"], row["lang_code"], lang_codes)
+    try:
+        pdf = etymgraph.set_pdf_title(pdf, title)
+    except Exception as e:
+        app.logger.warning("PDF title injection failed, serving untitled: %s", e)
+
     safe = re.sub(r"[^A-Za-z0-9._-]+", "_", row["word"] or "")[:40] or "graph"
     return Response(
         pdf,

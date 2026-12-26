@@ -234,6 +234,65 @@ class TestDotPdf(unittest.TestCase):
                         or graph.find_dot().endswith("dot"))
 
 
+class TestGraphTitle(unittest.TestCase):
+    """'word (lang_code) [lang_codes]' PDF tab title (user decision, Dec 26).
+    Browsers show the PDF's /Title metadata as the tab title — not the
+    Content-Disposition filename and not the URL path ('graph')."""
+
+    def test_basic(self):
+        self.assertEqual(graph.graph_title("mother", "en", ["fr", "de"]),
+                         "mother (en) [fr, de]")
+
+    def test_single_target_lang(self):
+        self.assertEqual(graph.graph_title("mother", "en", ["fr"]),
+                         "mother (en) [fr]")
+
+    def test_no_word(self):
+        self.assertEqual(graph.graph_title(None, "en", ["fr"]), "(en) [fr]")
+
+    def test_no_lang_code(self):
+        self.assertEqual(graph.graph_title("x", None, ["en"]), "x (?) [en]")
+
+    def test_unicode_word_preserved(self):
+        self.assertEqual(graph.graph_title("viață", "ro", ["fr"]),
+                         "viață (ro) [fr]")
+
+
+class TestSetPdfTitle(unittest.TestCase):
+    """/Title metadata injection into the graphviz PDF — graphviz emits no
+    document metadata, so without this the browser tab title falls back to
+    the URL path."""
+
+    def render(self):
+        nodes, edges, trigger = synthetic_graph()
+        dot = graph.build_dot(nodes, edges, trigger, ["en", "fr"], {"nodes": 4})
+        return graph.render_pdf(dot)
+
+    def read_pdf(self, pdf):
+        import io
+        from pypdf import PdfReader
+        return PdfReader(io.BytesIO(pdf))
+
+    def test_title_roundtrip(self):
+        pdf = graph.set_pdf_title(self.render(), "mother (en) [fr, de]")
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        reader = self.read_pdf(pdf)
+        self.assertEqual(reader.metadata.title, "mother (en) [fr, de]")
+        self.assertEqual(len(reader.pages), 1)
+
+    def test_unicode_title_roundtrip(self):
+        for title in ("viață (ro) [fr]", "腦 (yue) [en, ja]"):
+            reader = self.read_pdf(graph.set_pdf_title(self.render(), title))
+            self.assertEqual(reader.metadata.title, title)
+
+    def test_content_preserved(self):
+        orig = self.render()
+        titled = graph.set_pdf_title(orig, "mother (en) [fr, de]")
+        r0, r1 = self.read_pdf(orig), self.read_pdf(titled)
+        self.assertEqual(len(r0.pages), len(r1.pages))
+        self.assertEqual(r0.pages[0].mediabox, r1.pages[0].mediabox)
+
+
 class TestEdgeLabels(unittest.TestCase):
     """Arrow labels show the edge's relation name(s) (user decision,
     Dec 26): raw names from stats["edge_rels"], joined with '+' (sorted)
@@ -888,6 +947,16 @@ class TestRoutes(unittest.TestCase):
         self.assertEqual(r.mimetype, "application/pdf")
         self.assertTrue(r.data.startswith(b"%PDF"))
         self.assertIn("etyxplore-mother.pdf", r.headers.get("Content-Disposition", ""))
+
+    def test_graph_pdf_tab_title(self):
+        # the browser tab title comes from the PDF /Title metadata:
+        # "word (lang_code) [lang_codes]" (user decision, Dec 26)
+        import io
+        from pypdf import PdfReader
+        r = self.client.get("/graph?line=17921&langs=fr")  # mother (en), fr targets
+        self.assertEqual(r.status_code, 200)
+        reader = PdfReader(io.BytesIO(r.data))
+        self.assertEqual(reader.metadata.title, "mother (en) [fr]")
 
     def test_graph_too_large(self):
         # quickly (line 88619) with en+fr -> 1072 nodes > default cap 1000
