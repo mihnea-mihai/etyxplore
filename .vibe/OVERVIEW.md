@@ -7,7 +7,9 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 1. **`input/wiktextract.jsonl`** — raw wiktextract dump (25 GB, 11,121,531 lines). Gitignored.
 2. **`trim_wiktextract.py`** → **`input/trimmed-wiktextract.jsonl`** (~2.3 GB, ~7 min)
    - Keeps: `word`, `lang_code`, `lang`, `pos`, `etymology_number`,
-     `senses` (first 3, `glosses` only), `etymology_templates` (no `expansion`)
+     `senses` (first 3, `glosses` + `form_of` — form_of added Dec 26, see
+     "Form_of edges" section below; the live DB still has the old trim
+     until the coordinated rebuild runs), `etymology_templates` (no `expansion`)
 3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~3 min)
    - Drops/recreates the DB **with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`** (see incident below)
    - One-pass Python parse + COPY of all columns (raw line → `json` JSONB)
@@ -524,3 +526,75 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   the web-UI session's 'Dark theme (Dec 26)' bullet (Webapp section above) rode along in the
   same commit per their request. Thread parked by user decision — resume only if revived;
   see Next steps for the two resume options (holdout eval / hand-labeling).
+
+## Form_of edges (Dec 26 — scripts committed d56a459, pipeline NOT yet run)
+
+Session: "Centenarium JSONL lookup" (this session). Coordinates with the
+"TEST_CASES.md graph issues" session (their case 3 = centenarium belongs to
+THIS session; their cases 1/2/4 are render-time graph.py work). User
+decisions (Dec 26): modify scripts first; full DB rebuild only after BOTH
+sessions signal done; form_of edges EXCLUDED from closure traversal;
+default edge shape approved.
+
+**Changes made (committed as d56a459)**:
+- `trim_wiktextract.py`: `trim_senses` keeps `glosses` + `form_of` per sense
+  (first 3 senses); a sense with only form_of (no glosses) now survives.
+- `build_edges.py`: new pass 3 after the template passes. Pass 3a collects
+  unique (lang_code, lemma_word) pairs from entries whose trimmed senses
+  match `json->'senses' @> '[{"form_of": []}]'` (prefilter semantics
+  verified in psql). Bulk-loads candidates into the SAME EntryLookup (with
+  a double-load guard so template-loaded entries aren't duplicated into
+  false ambiguity). Pass 3b re-streams, resolves each
+  senses[k].form_of[k].word via the existing resolve() (same-language
+  assumption; diacritic-fold + reconstruction fallbacks; the inflection
+  entry's POS as disambiguation hint), inserts DESCENDING edges
+  source=lemma → target=current entry. template_name='form_of' (registered
+  RELEVANT in etymology_template_types at build start — FK requirement;
+  build_db.py's registry only covers distinct template names),
+  relation='form_of', role='', raw_args=form_of object. Ambiguous → no
+  edge; self-loops skipped; ≤1 edge per (entry, lemma).
+- `build_closure.py`: EXTRACT_SQL excludes `template_name <> 'form_of'`;
+  audit prints the form_of row count. graph.py NOT touched (other
+  session's file) — its direct-edge query will draw form_of edges when
+  both endpoints are in the node set; prepare_render treatment of
+  relation='form_of' is their call (flagged in the coordination message).
+
+**Verified before pipeline**: all 3 scripts compile; on the real
+centenarium raw line (3273562) trim keeps form_of in both senses,
+extract_form_of_pairs yields exactly [('centēnārius', {'word': ...})]
+(deduped across the 2 senses), fold_diacritics('centēnārius') =
+'centenarius' (la is flagged → diacritic_fold match expected).
+
+**Raw-dump probe results** (`_scan_formof.py`, deleted after use):
+5,727,709 lines (52%) contain form_of; 6,523,353 form_of objects;
+**0 non-array form_of values; 0 objects without 'word'** — the @>
+prefilter and the extractor miss nothing.
+
+**Pipeline when both sessions are done** (each as a background process):
+`trim_wiktextract.py` (~7-10 min) → `build_db.py` (~3 min, DROP DATABASE —
+destroys edges/closure) → `create_edges_table.py` → `build_edges.py`
+(~17 min + form_of pass) → `build_closure.py` (~13 min). Then verify:
+centenarium (line 3273562) has a form_of edge from the centenarius lemma
+(expect match_type=diacritic_fold), closure contains 0 form_of-derived
+pairs, edge/closure counts vs the build_closure sanity guard, Flask app
+sanity (restart the running server first — see Webapp caveat).
+
+**Note**: entries.status is NOT changed by form_of edges (derived from
+etymology_templates only) — inflection entries stay IRRELEVANT, so
+RELEVANT-only word search still won't surface them. Out of scope; revive
+if wanted.
+
+**Status at session conclusion** (user said "conclude", Dec 26):
+- Scripts committed as **d56a459** + this OVERVIEW update. Coordination
+  with the TEST_CASES.md session complete on this side: they own
+  graph.py/test_graph.py (left uncommitted for them to commit); they
+  implemented the prepare_render step-1 exemption for relation='form_of'
+  (same-lang cuts) + TestFormOfEdges, 97 tests OK; user decision: **NO
+  foreign-leaf exemption** for form_of-only leaves.
+- **Pipeline still NOT run** — blocked on their done-signal (they await
+  the user's viață/viperin/vitalitate pruning-rule decision). Whoever
+  starts it later: use the runbook above ("Pipeline when both sessions
+  are done"), then the verification list in the same section. After the
+  rebuild, the TEST_CASES session re-verifies DB-integration tests and
+  the TEST_CASES.md graphs; the :5000 server needs a restart (user's
+  word) before it serves the new graph.py.
