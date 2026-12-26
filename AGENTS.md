@@ -1,0 +1,1 @@
+Never attempt to load the full dump or even more than 100 lines from it into your context.
