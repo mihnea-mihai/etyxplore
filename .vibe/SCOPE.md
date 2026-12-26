@@ -105,14 +105,24 @@
 3. **Cycles**: keep edges, dedupe by min depth (184 mutual pairs, ~6.2k cyclic-region nodes, from af/bor/bf/der). l/m templates are absent from this dataset (checked: 0 template rows, not in registry, 0 edges) — not a cycle source here.
 4. **Result**: closure = 7,385,645 rows / 762 MB, max depth 13, build ~13 min (`build_closure.py`); headline relatives query 1.1 ms via indexes; DB ~8.5 GB of 20 GB. All verification passed (see OVERVIEW.md "Closure table (Dec 26)").
 
-## Graph view refinements (noted by user Dec 26 — for a LATER session, separate section)
+## Graph view refinements (user decisions Dec 26 — IMPLEMENTED as render-time trimming)
 
-- **Language-internal derivations should not count** in graph descendants. When
-  querying e.g. German Mutter with English as a target language, the downward
-  walk should stop at the first English node (mother) — not continue from mother
-  onwards to English-internal derivations (motherly, motherhood, ...).
-  I.e. descendants = first node per target language along each path, not the
-  full downward closure within that language. User: "we will trim down them
-  later". NOT implemented in the Dec 26 /graph (which shows full descendant
-  closure); needs design + likely closure-table support. See OVERVIEW.md
-  "Graph generation" section for the current implementation.
+- **Language-internal derivations don't count** — implemented Dec 26 in
+  `graph.prepare_render()` (called inside build_dot; the DB query and route
+  stay untouched):
+  1. Same-language edges cut except: the trigger's upward chain (both
+     endpoints ancestors/trigger — "you need it to go up"), the trigger's
+     downward links (viețui→supraviețui…), and grey connective tissue
+     (path→path same-lang edges in non-target languages, kept so
+     dual-parentage cognates survive via e.g. French links — user picked
+     variant B over the 53-node grey-cut variant).
+  2. First-green-per-path node pruning: a target-language (green) node
+     survives only if some path from the trigger's chain reaches it through
+     non-green nodes only (biologic(ro) survives via fr biologique;
+     agrobiologic, whose only parent is green, is removed); then undirected
+     connectivity prune from the trigger.
+  3. Transitive reduction on the final graph (A->C omitted when A->B->C).
+  - Ancestor→cloud same-lang links (viață→viețișoară) are cut (user choice).
+  - Cap stays pre-trim inside fetch_graph (user choice).
+  - Pinned on viețui/ro: 240 nodes/291 edges → 139/144
+    (test_graph.py::test_prepare_render_vietui).

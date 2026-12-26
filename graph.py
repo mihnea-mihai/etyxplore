@@ -219,16 +219,100 @@ def _node_label(node):
     return _esc("\n".join(p for p in parts if p))
 
 
+def prepare_render(nodes, edges, trigger_line_no):
+    """Render-time trimming (user decisions, Dec 26). The DB query
+    (fetch_graph) stays untouched; all trimming happens here, before DOT
+    rendering:
+
+    1. Same-language edges are cut except (a) edges on the trigger's upward
+       chain (both endpoints ancestors/trigger — "you need it to go up"),
+       (b) edges starting at the trigger (its downward links), and (c) grey
+       connective tissue: same-language edges between path-role nodes in
+       non-target languages (kept so dual-parentage cognates like
+       biologic(ro) survive via their French chains — user choice Dec 26).
+       Ancestor->cloud and green-sourced same-language edges are cut.
+    2. First-green-per-path node pruning: a target-language (green,
+       role=descendant) node survives only if some path from the trigger's
+       chain reaches it through non-green nodes only (so biologic(ro)
+       survives via fr biologique, but agrobiologic, whose only parent is
+       green, is removed). Everything below the first green node goes, then
+       anything disconnected from the trigger (undirected) is pruned.
+    3. Transitive reduction on the final graph.
+
+    Returns (nodes, edges) ready for build_dot.
+    """
+    byid = {n["line_no"]: n for n in nodes}
+    chain = {n["line_no"] for n in nodes if n["role"] in ("ancestor", "trigger")}
+    green = {n["line_no"] for n in nodes if n["role"] == "descendant"}
+
+    # 1. same-language edge cuts
+    kept_edges = []
+    for s, t in edges:
+        if byid[s]["lang_code"] == byid[t]["lang_code"]:
+            if (s in chain and t in chain) or s == trigger_line_no:
+                pass  # keep: upward chain / trigger's downward links
+            elif byid[s]["role"] == "path" and byid[t]["role"] == "path":
+                pass  # keep: grey connective tissue (user choice, Dec 26)
+            else:
+                continue  # cut
+        kept_edges.append((s, t))
+
+    # 2. first-green-per-path pruning on the cut graph
+    adj = {}
+    radj = {}
+    for s, t in kept_edges:
+        adj.setdefault(s, set()).add(t)
+        radj.setdefault(t, set()).add(s)
+    reached = set(chain)
+    queue = deque(chain)
+    while queue:
+        u = queue.popleft()
+        for v in adj.get(u, ()):
+            if v not in green and v not in reached:
+                reached.add(v)
+                queue.append(v)
+    kept_green = {v for v in green if any(u in reached for u in radj.get(v, ()))}
+    alive = reached | kept_green
+    # connectivity prune (undirected) from the trigger
+    und = {}
+    for s, t in kept_edges:
+        if s in alive and t in alive:
+            und.setdefault(s, set()).add(t)
+            und.setdefault(t, set()).add(s)
+    seen = {trigger_line_no}
+    stack = [trigger_line_no]
+    while stack:
+        u = stack.pop()
+        for v in und.get(u, ()):
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    alive &= seen
+
+    nodes_out = [n for n in nodes if n["line_no"] in alive]
+    edges_out = [(s, t) for s, t in kept_edges if s in alive and t in alive]
+
+    # 3. transitive reduction on the final graph
+    edges_out = transitive_reduction([n["line_no"] for n in nodes_out], edges_out)
+    return nodes_out, edges_out
+
+
 def build_dot(nodes, edges, trigger, lang_codes, stats):
-    """Render the collected graph as DOT source (str, UTF-8)."""
+    """Render the collected graph as DOT source (str, UTF-8).
+
+    Trimming (same-language cuts, first-green pruning, transitive
+    reduction) happens here via prepare_render — the query layer and the
+    route stay untouched.
+    """
+    nodes, edges = prepare_render(nodes, edges, trigger["line_no"])
     caption = (
         f'Etymology graph for "{trigger["word"]}" '
         f'({trigger["lang_name"] or trigger["lang_code"]}) — '
         f'target languages: {", ".join(lang_codes)}\n'
         "gold = queried word · blue = ancestors · green = descendants in "
         "target languages · grey = intermediate steps · "
-        "dashed border = reconstructed form · shortcut edges omitted "
-        "(transitive reduction)"
+        "dashed border = reconstructed form · shortcut edges omitted · "
+        "same-lang derivation links trimmed"
     )
     lines = [
         "digraph etymology {",

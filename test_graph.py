@@ -209,6 +209,56 @@ class TestDbIntegration(unittest.TestCase):
         self.assertEqual(len(nodes), 1)
         self.assertEqual(edges, [])
 
+    def test_prepare_render_vietui(self):
+        """User-decided render trimming, pinned on the viețui/ro example
+        (measured Dec 26: 240 nodes/291 edges -> 139 nodes/144 edges)."""
+        line_no = self.find_entry("viețui", "ro")
+        self.assertIsNotNone(line_no)
+        nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
+        trigger = next(n for n in nodes if n["role"] == "trigger")
+        n2, e2 = graph.prepare_render(nodes, edges, trigger["line_no"])
+        byid = {n["line_no"]: n for n in nodes}
+        ids2 = {n["line_no"] for n in n2}
+        e2set = set(e2)
+
+        def line_of(word, lang="ro"):
+            return next(n["line_no"] for n in nodes
+                        if n["word"] == word and n["lang_code"] == lang)
+
+        self.assertEqual(len(nodes), 240)
+        self.assertEqual(len(n2), 139)
+        # dual-parentage nodes survive via their French link (grey tissue kept)
+        self.assertIn(line_of("biologic"), ids2)
+        self.assertIn(line_of("microbiologie"), ids2)
+        self.assertIn(line_of("vitalitate"), ids2)
+        # only-green-parent nodes are removed (first green per path)
+        self.assertNotIn(line_of("agrobiologic"), ids2)
+        # upward chain same-lang edges kept
+        self.assertIn((line_of("viață"), line_no), e2set)
+        self.assertIn((line_of("viu"), line_of("viață")), e2set)
+        # trigger's downward same-lang links kept
+        self.assertIn((line_no, line_of("supraviețui")), e2set)
+        self.assertIn(line_of("supraviețui"), ids2)
+        # green-sourced same-lang edge cut (biologie->biologic), node survives via fr
+        self.assertNotIn((line_of("biologie"), line_of("biologic")), e2set)
+        # ancestor->cloud same-lang edge cut, node pruned
+        self.assertNotIn((line_of("viață"), line_of("viețișoară")), e2set)
+        self.assertNotIn(line_of("viețișoară"), ids2)
+        # everything still connected to the trigger (undirected)
+        adj = {}
+        for s, t in e2:
+            adj.setdefault(s, set()).add(t)
+            adj.setdefault(t, set()).add(s)
+        seen = {line_no}
+        stack = [line_no]
+        while stack:
+            u = stack.pop()
+            for v in adj.get(u, ()):
+                if v not in seen:
+                    seen.add(v)
+                    stack.append(v)
+        self.assertEqual(seen, ids2)
+
     def test_reduction_preserves_reachability(self):
         import time
         for line_no, langs in [(17921, ["fr"]), (17921, ["en", "fr"]),

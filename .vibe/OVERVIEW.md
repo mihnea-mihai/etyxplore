@@ -240,12 +240,9 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
 - ~~Wire closure queries into the Flask app~~ **DONE** (Dec 26, commits a3aa889 +
   2fc7a56): `/graph` permalink serves Graphviz PDFs directly — see "Graph generation"
   section below.
-- **FUTURE (user decision, Dec 26 — design later, separate section):** language-internal
-  derivations should not count in graph descendants. Querying e.g. German Mutter with
-  English as target should stop the downward walk at the first English node (mother),
-  not continue to English-internal derivations (motherly, motherhood). Current /graph
-  shows the full descendant closure; this needs design + likely closure-table support.
-  Also recorded in `.vibe/SCOPE.md`.
+- ~~Language-internal derivations should not count~~ **DONE** (Dec 26, render-time
+  trimming in `graph.prepare_render` — first-green-per-path + same-lang cuts;
+  see "Graph generation" section and `.vibe/SCOPE.md` "Graph view refinements").
 - ~~Flask webapp for exploration~~ **DONE** (Dec 25–26): search, entry permalinks,
   loi cookie, dark theme, graph PDFs.
 - Scope decisions are in `.vibe/SCOPE.md`; coordinate before changing shared schema
@@ -350,10 +347,22 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   between all node pairs is preserved. DAGs take a fast bitset path (reverse
   topo, children tried biggest-reach first); cyclic graphs go through SCC
   condensation + per-candidate BFS re-check that never traverses the edge
-  itself (mutual pairs keep both edges). Applied in the /graph route before
-  build_dot; caption notes "shortcut edges omitted". Measured: mother/fr
+  itself (mutual pairs keep both edges). Measured: mother/fr
   101->81 edges, mother/en+fr 538->476, mother/en+fr+de+la 636->564,
   quickly/fr 252->202 — all in ms, reachability verified equal before/after.
+- **Render-time trimming** (user decisions Dec 26): `graph.prepare_render()`,
+  called inside `build_dot` so the route and the DB query stay untouched.
+  (1) Same-language edges cut except: trigger's upward chain (both endpoints
+  ancestors/trigger), trigger's downward links, and grey connective tissue
+  (path→path same-lang edges — kept so dual-parentage cognates like
+  biologic(ro) survive via their French chains). (2) First-green-per-path
+  node pruning: a green (target-language descendant) node survives only if
+  some path from the trigger's chain reaches it through non-green nodes
+  only; then undirected connectivity prune from the trigger. (3) Transitive
+  reduction on the final graph. Pinned on viețui/ro (test_prepare_render_vietui):
+  240 nodes/291 edges → 139/144; biologic/microbiologie(ro)/vitalitate survive
+  via French, agrobiologic (only green parent) and viețișoară (ancestor→cloud
+  link cut) removed. Cap stays pre-trim (user choice).
 - **PDF**: `dot -Tpdf` over stdin/stdout pipes, 120 s timeout; binary via
   `ETYGRAPH_DOT` env → PATH → common paths (here:
   `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).
