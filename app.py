@@ -273,11 +273,21 @@ def render_entry(row):
     if graph_langs:
         graph_permalink = url_for("graph_view", _external=True, line=row["line_no"],
                                   langs=",".join(graph_langs))
+    # Filter out IRRELEVANT templates from the preview (registry lookup).
+    all_templates = data.get("etymology_templates", [])
+    with db().cursor() as cur:
+        cur.execute(
+            "SELECT name FROM etymology_template_types WHERE status = 'IRRELEVANT'"
+        )
+        irrelevant_names = {r["name"] for r in cur.fetchall()}
+    templates = [t for t in all_templates if t.get("name") not in irrelevant_names]
+    hidden_count = len(all_templates) - len(templates)
     return render_template(
         "entry.html",
         e=row,
         senses=data.get("senses", []),
-        templates=data.get("etymology_templates", []),
+        templates=templates,
+        hidden_template_count=hidden_count,
         permalink=permalink,
         graph_permalink=graph_permalink,
         graph_langs=graph_langs,

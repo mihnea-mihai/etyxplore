@@ -36,6 +36,11 @@
     {% endfor %}
   </tbody>
 </table>
+{% if hidden_template_count %}
+<p class="text-muted small mb-4">{{ hidden_template_count }} irrelevant template{% if hidden_template_count != 1 %}s{% endif %} hidden (see Raw JSON).</p>
+{% endif %}
+{% elif hidden_template_count %}
+<p class="text-muted small mb-4">All {{ hidden_template_count }} etymology template{% if hidden_template_count != 1 %}s{% endif %} on this entry {% if hidden_template_count == 1 %}is{% else %}are{% endif %} irrelevant and hidden (see Raw JSON).</p>
 {% endif %}
 
 <h2 class="h5">Permalink</h2>
