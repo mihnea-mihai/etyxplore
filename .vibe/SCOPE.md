@@ -29,8 +29,8 @@
   but **1 GB RAM VPS will be tight** for Postgres (small shared_buffers, rely on indexes).
 - 5,162 languages; 6,509,434 template rows; 1,113 distinct template names;
   top-25 templates cover ≥90% of rows (ety, cog, inh, der, af, ...).
-- `template_lookup.md` = resolver guide mapping top-25 template args → target (lang_code, word).
-- `template_analysis.md` = per-template args schemas with examples.
+- `template_lookup.md` = resolver guide mapping top-25 template args → target (lang_code, word); section 9 specs the 26 newly-RELEVANT templates (bottom-1% RARE rule).
+- `template_analysis.md` = per-template args schemas with examples (top 25 + 26 newly-RELEVANT).
 - (word, lang_code, pos, etymology_number) NOT unique → use line_no as identity.
 - Recons (*-prefixed proto forms) are valid template targets.
 - Collation lesson: DB uses LC_COLLATE 'C'; never btree multilingual text under Windows NLS.
