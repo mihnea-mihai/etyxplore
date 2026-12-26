@@ -93,6 +93,50 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
   - Historical (superseded build, kept for reference): 6,663,991 edges from 4,659,160 RELEVANT templates
     with `_ambiguous` match_types (exact_ambiguous 2,092,369 etc.); unresolved refs then 1,145,041.
   - Schema DDL in **`create_edges_table.py`**
+- **closure**: `source_line_no` INTEGER FK → entries(line_no) | `target_line_no` INTEGER FK → entries(line_no) | `depth` SMALLINT | `source_lang` TEXT | `target_lang` TEXT
+  - Transitive **min-depth** closure over the **affix-filtered** graph (see "Closure table (Dec 26)" section): every reachable (ascendant, descendant) pair, `depth` = minimum hops (depth 1 = direct documented edge = "rank 0" of the original proposal). Direction matches edges (source = ascendant, target = descendant).
+  - Constraints: `closure_no_self_loop` CHECK, `closure_unique_pair` UNIQUE (source_line_no, target_line_no) — the unique index also serves source-prefix scans
+  - Indexes: `closure_target_idx` (target_line_no) for up-walks, `closure_source_lang_idx` (source_line_no, target_lang) for the known-languages relatives query
+  - Built by **`build_closure.py`** (~13 min, drops/recreates the table). Live counts (Dec 26): **7,385,645 rows / 762 MB**, max depth 13
+
+## Closure table (Dec 26) — precomputed transitive closure on the affix-filtered graph
+
+User decisions (round 3): (1) build a closure table (the "rank column on edges" idea, corrected), (2) exclude affix edges via **POS + role combined** filter, (3) keep cyclic edges and dedupe by min depth.
+
+**Why a separate table, not a rank column on `edges`**: edges carries provenance + duplicate pairs (4,509,636 rows vs 3,228,687 distinct pairs); derived rows would pollute provenance queries. Closure is built from DISTINCT filtered pairs.
+
+**Affix filter (the "-er" problem)** — an edge is excluded from the traversal graph when its source entry has affix POS (`suffix, prefix, interfix, circumfix, infix, combining_form`) OR its role is affix (`suffix, prefix, infix, circumfix, interfix`, or regex `^\+(suf|pre|suffix|prefix|infix|affix|af|circumfix|interfix)$`). Neither filter alone suffices (measured): ly/un/non/ness have POS=noun but role=suffix/prefix (caught only by role); -re/-s- have affix POS but af/NULL-component roles (caught only by POS). Audit: **1,107,342 of 4,509,636 edge rows removed (24.6%)** = pos 937,860 + role 186,337 − both 16,855. `relation='af'` deliberately NOT filtered (its NULL-role edges include compounds). The full `edges` table stays unfiltered for display/provenance; closure is built on the filtered graph only. Residual: affix hubs keep 6–10 out-rows each (their role=component/NULL edges, e.g. "ly" analyzed as compound component) — down from ~10k; hubs have 0 in-rows. Verified: ly→quickly = 0 rows.
+
+**Cycles**: 184 mutual pairs, ~6,220 nodes (0.2%) in cyclic regions, from ordinary relations (af/bor/bf/der — back-formations, mutual borrowings; e.g. semantic/semantics/semanticist, hexa-/hex-). NOT from l/m templates — those are absent from this dataset entirely (0 rows in etymology_templates, not in the 1,113-name registry, 0 edges; build_edges.py only processes status='RELEVANT' templates). Handled by min-depth dedupe (per-source BFS seen-set); self-pairs never emitted. If Derived/Related-terms sections are added later (planned), they will create mutual-mention cycles — mark them display-only, non-traversal.
+
+**Build** (`build_closure.py`, ~13 min): audit counts → stream filtered DISTINCT pairs + langs (sanity guard aborts if pair count outside [1M, 3.23M]) → drop/recreate closure → per-source BFS over in-memory adjacency (min depth guaranteed, cycle-safe) → batched COPY (200k rows) → indexes → ANALYZE → self-verification. Filtered graph: **2,487,553 distinct pairs** / 735,014 sources / 2,242,256 nodes (from 3,228,687 unfiltered pairs).
+
+**Result (live, Dec 26)**: 7,385,645 rows, 762 MB total (heap + 3 indexes), max depth 13. Depth histogram — 1: 2,487,553 / 2: 2,223,783 / 3: 1,400,675 / 4: 734,597 / 5: 337,203 / 6: 134,948 / 7: 47,118 / 8: 14,332 / 9: 3,954 / 10: 973 / 11: 307 / 12: 164 / 13: 38. The affix filter also cut closure size ~40% vs the ~12.5M-pair unfiltered estimate. Biggest descendant sets are now PIE roots (dʰeh₁- 15,214; steh₂- 13,855; h₃reǵ- 7,980; ǵenh₁- 7,794; bʰuH- 6,771) — the semantically meaningful hubs.
+
+**Verification (all passed)**:
+- depth=1 count == filtered pair count (2,487,553 == 2,487,553); self-pairs = 0; null langs = 0
+- witness invariant on 244,381 sampled depth>1 rows (SQL join against a temp filtered-edges table — independent code path from the Python BFS): 0 violations
+- independent cross-check: SQL recursive CTE with the filter inlined vs closure depths for 5 sample roots (mother, run, 2 random mid-size, PIE dʰeh₁-): 17,910 pairs compared, **0 depth mismatches, 0 missing, 0 extra**
+- chain spot-checks: quickly(88619) → quick(adv)/quykly/cwiculice (d1) → PIE gʷeyh₃- (d2), ly→quickly = 0; mother(17921) → moder/modor/muþraz/méh₂tēr/mōder/mōdēr (d1) → múHtrom (d2); runner(185076) → run noun 34125 (d1, affix/component edge) → rinnan/rinna (d2) → PIE h₃er-/h₃reyH- (d2). Entry-level granularity note: "runner" resolves to run **noun** (34125, 114 out-rows); verb entry 34124 has 0 out-rows (no template references it)
+- headline relatives query (ancestors of mother → descendants in 9 known langs): **1.1 ms**, index scans only (closure_target_idx → closure_source_lang_idx), 839 rows
+
+**Runtime query sketches**:
+```sql
+-- ancestors of X (up), closest first
+SELECT source_line_no, source_lang, depth FROM closure WHERE target_line_no = :x ORDER BY depth;
+-- descendants of Y (down)
+SELECT target_line_no, target_lang, depth FROM closure WHERE source_line_no = :y ORDER BY depth;
+-- relatives of X in known languages (SCOPE headline query)
+WITH anc AS (SELECT source_line_no FROM closure WHERE target_line_no = :x)
+SELECT DISTINCT c.target_line_no, c.target_lang, min(c.depth) AS depth
+FROM closure c JOIN anc a ON a.source_line_no = c.source_line_no
+WHERE c.target_lang = ANY(:known_langs)
+GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
+```
+
+**Other graph measurements (Dec 26 probes)**: unfiltered distinct pairs 3,228,687; 756,999 sources / 2,044,354 targets; max in-degree 33 (up-branching tiny), max out-degree 10,167, avg 5.96; only 171 nodes have ≥1000 children, 3,036 have ≥100; 304,106 root nodes (no incoming edges); unfiltered full-closure estimate ≈ 12.5M pairs (top-30 hubs measured exactly: 179,870 descendants combined; random-source mean 16.3 descendants, typical depth ≤ 8); top-15 unfiltered hubs all affix-like (ly, un, -re, -s-, non, -mente, ness, -ness, -n-, -inen, -owy, -ny, -o-, -mento). Probe script closure_estimate.py deleted after use.
+
+**Disk**: DB was 7,773 MB before closure; +762 MB → **~8.5 GB of the 20 GB VPS budget**.
 
 ## Verified ground truth (Dec 25 — file == DB, all query forms agree)
 
@@ -181,8 +225,8 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 - **Deduplicate edges**: same source→target pair appears via multiple templates
   (e.g. `ety` + `inh` both pointing to the same etymon). Need a dedup strategy —
   keep all provenance rows or collapse to one edge per (source, target, relation)?
-- **Precompute transitive ancestor closures** per entry (user chose edges + closures).
-  Watch total DB size vs 20 GB VPS disk (currently 8.3 GB).
+- ~~Precompute transitive ancestor closures~~ **DONE** (Dec 26): `closure` table — 7,385,645 rows / 762 MB, min-depth, built on the affix-filtered graph by `build_closure.py`; see "Closure table (Dec 26)" section. DB now ~8.5 GB of the 20 GB VPS disk.
+- Wire closure queries into the Flask app (`/entry` graph view, DOT/PDF export) — runtime query sketches in the "Closure table (Dec 26)" section.
 - Scope decisions are in `.vibe/SCOPE.md`; coordinate before changing shared schema
   or documentation. Graph-source scans can use `entries.status = 'RELEVANT'` with
   the partial index; target recall needs separate review.

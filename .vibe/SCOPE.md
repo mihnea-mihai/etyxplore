@@ -97,3 +97,10 @@
    Watch total size vs 20 GB VPS disk (base DB already 5.6 GB).
 3. **Abuse protection**: **basic limits** from the start — per-IP rate limiting,
    PDF node caps, query timeouts. No captcha/auth/queueing for now.
+
+## Clarifications (round 3, from user — Dec 26)
+
+1. **Precompute choice**: closure table (the "rank column on edges" idea, corrected) — separate `closure(source_line_no, target_line_no, depth, source_lang, target_lang)` built from deduped pairs; depth = MIN hops (depth 1 = direct edge = rank 0); per-source BFS so first write = shortest; lang codes denormalized; indexes (target), (source, target_lang), UNIQUE(source,target).
+2. **Affix exclusion (the "-er" problem)**: POS + role combined filter on the traversal graph only (source POS in suffix/prefix/interfix/circumfix/infix/combining_form OR affix role). Full `edges` table kept unfiltered for display. `relation='af'` NOT filtered (would kill compounds).
+3. **Cycles**: keep edges, dedupe by min depth (184 mutual pairs, ~6.2k cyclic-region nodes, from af/bor/bf/der). l/m templates are absent from this dataset (checked: 0 template rows, not in registry, 0 edges) — not a cycle source here.
+4. **Result**: closure = 7,385,645 rows / 762 MB, max depth 13, build ~13 min (`build_closure.py`); headline relatives query 1.1 ms via indexes; DB ~8.5 GB of 20 GB. All verification passed (see OVERVIEW.md "Closure table (Dec 26)").
