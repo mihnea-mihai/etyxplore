@@ -364,6 +364,16 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   Since the detour-pruning decision the query also selects `ed.relation` into
   `stats["edge_rels"]` = {(source, target): frozenset(relations)} — feeds
   prepare_render step 2.5 via build_dot; app.py untouched.
+- **Edge labels on arrows** (user decision, Dec 26): every drawn arrow carries
+  its relation name(s) as a Graphviz edge label — raw `edges.relation` values
+  (`inh`, `bor`, `der`, `af`, …; user chose raw names over readable expansions)
+  from `stats["edge_rels"]`, sorted and '+'-joined when a pair carries several
+  (e.g. `af+suf`; ~3.4% of all edge pairs are multi-relation), DOT-escaped via
+  `_esc`. Edge-default styling extended with `fontname="Helvetica",
+  fontsize=9, fontcolor="#bfbfbf"` — the default black 14pt label text would be
+  invisible on the dark canvas. Edges without relation info (callers lacking
+  `edge_rels`) stay bare, backward compatible. Verified: mother/fr DOT 52/52
+  drawn edges labeled, PNG render legible; `TestEdgeLabels` (7 tests).
 - **Node cap**: `GRAPH_NODE_CAP` env, default **1000** (raised from 500 on user
   decision after measuring PIE-root hubs). Over cap → 413 HTML page with
   per-language descendant counts. Measured (rendered nodes incl. path nodes):
@@ -403,14 +413,27 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   these from inorganic): semantically distinct derivatives are pruned when
   their base is shown directly (antibiotic(ro) via biotic(ro), materia(en)
   via mater(en), microbiologie(ro) via biologie(ro)). (3) Transitive
-  reduction on the final graph. Pinned: viețui/ro 240 raw → 139/144 without
-  the detour rule → **93/98** with it (test_prepare_render_vietui);
-  energie/ro 227 raw → 83/86 → **67/70** (test_prepare_render_energie_detours:
-  inorganic, interorganic, alergic, antialergic, entropic, orgasmic, orgiac,
-  ergonomist + grey parents removed; organic, organicitate, bioenergie,
-  organism, alergen kept — alergen survives because its same-lang step is
-  'blend', not 'af'); mother/en+fr 152 → 148. mother/fr and quickly/fr
-  unchanged. Cap stays pre-trim (user choice).
+  reduction on the final graph. (4) **Foreign-leaf pruning** (user decision,
+  Dec 26, this session; `_prune_foreign_leaves`): after all other trimming no
+  leaf node (out-degree 0) remains whose lang_code is not one of the
+  interested languages — the trigger excepted. Removal iterates to a
+  fixpoint (dropping a leaf can turn its parent into a leaf) and re-runs the
+  undirected connectivity prune (dropping a leaf can strand a node whose only
+  link ran through it). lang_codes is threaded from build_dot; direct callers
+  without it infer the set from descendant-role nodes (fetch_graph creates
+  those only in interested languages; empty set → step skipped). Reported
+  bug: vivacité(fr) dangled as a final node in the viață/ro graph (only ro
+  interested), keeping only incoming edges after the earlier cuts; removing
+  it cascaded to vivacitas(la). Pinned: viețui/ro 240 raw → 139/144 without
+  the detour rule → 93/98 with it → **91/95** with step 4
+  (test_prepare_render_vietui); viață/ro 90/94 → **88/91**
+  (test_prepare_render_vitza_no_foreign_leaves); energie/ro 227 raw → 83/86 →
+  **67/70** unchanged (test_prepare_render_energie_detours: inorganic,
+  interorganic, alergic, antialergic, entropic, orgasmic, orgiac, ergonomist
+  + grey parents removed; organic, organicitate, bioenergie, organism,
+  alergen kept — alergen survives because its same-lang step is 'blend', not
+  'af'); mother/en+fr 152 → 148. mother/fr and quickly/fr unchanged. Cap
+  stays pre-trim (user choice).
 - **PDF**: `dot -Tpdf` over stdin/stdout pipes, 120 s timeout; binary via
   `ETYGRAPH_DOT` env → PATH → common paths (here:
   `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).
@@ -423,14 +446,17 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   a larger page).
 - **Entry page** shows a self-contained graph permalink built from the loi cookie
   (falls back to the entry's own language).
-- **Tests**: `test_graph.py`, 66 tests — run `PYTHONIOENCODING=utf-8 python
+- **Tests**: `test_graph.py`, 75 tests — run `PYTHONIOENCODING=utf-8 python
   test_graph.py`. Covers escaping, gloss concatenation/numbering
   (`TestConcatGlosses`), gloss truncation/wrapping
   (`TestGlossLines`), infobox HTML label structure incl. etym superscript
   (`TestNodeLabel`), DOT styles, PDF magic, DB integration
   (connectivity BFS over drawn edges, role invariants, cap boundaries at
   501/552/1072 nodes), detour pruning (`TestDetourPruning` synthetic
-  triangles; pinned energie/ro 67/70 and viețui/ro 93/98 integration tests),
+  triangles; pinned energie/ro 67/70, viețui/ro 91/95 and viață/ro 88/91
+  integration tests), foreign-leaf pruning (`TestForeignLeafPruning`, 8
+  synthetic cases incl. fixpoint cascade, trigger exemption, interested-
+  language leaf kept, lang_codes inference, stranding connectivity re-prune),
   Flask test_client routes (PDF direct, 413, 400 invalid
   langs, 404 missing line, decisive cookie-fallback via cap boundary, URL param
   wins over cookie, /entry regressions). Verified visually via PNG render:

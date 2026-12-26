@@ -20,6 +20,11 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   just the borrowing of a derivative of a word whose own target-language
   borrowing is already shown. Render-time only (prepare_render step 2.5,
   literal af/bor variant); needs the relation sets in stats["edge_rels"].
+- Foreign-leaf pruning (user decision, Dec 26): after all other trimming no
+  leaf node (out-degree 0) remains whose language is not one of the
+  interested languages — the trigger excepted (prepare_render step 4,
+  iterated to a fixpoint plus a connectivity re-prune). E.g. vivacité(fr)
+  no longer dangles as a final node in the viață/ro graph.
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
 - Word infobox nodes (user decision, Dec 26): HTML-like labels, three rows —
@@ -349,7 +354,8 @@ def _node_label(node):
     )
 
 
-def prepare_render(nodes, edges, trigger_line_no, edge_rels=None):
+def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
+                   lang_codes=None):
     """Render-time trimming (user decisions, Dec 26). All trimming happens
     here, before DOT rendering; fetch_graph only adds the edge-relation
     provenance column (stats["edge_rels"]) that step 2.5 needs.
@@ -386,6 +392,16 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None):
        Literal af/bor variant: a same-lang step with another relation
        (e.g. 'blend', as in allergie->allergène) does not fire.
     3. Transitive reduction on the final graph.
+    4. Foreign-leaf pruning (user decision, Dec 26): no leaf node
+       (out-degree 0) remains whose lang_code is not one of the interested
+       languages — the trigger excepted. Removal iterates to a fixpoint
+       (dropping a leaf can turn its parent into a leaf) and re-runs the
+       undirected connectivity prune, since dropping a leaf can strand a
+       node whose only link ran through it. lang_codes (optional) is the
+       interested-language set; when None it is inferred from the
+       descendant-role nodes (fetch_graph only creates those in the
+       interested languages), and when that set comes out empty the step
+       is skipped (no signal — backward compatible).
 
     Returns (nodes, edges) ready for build_dot.
     """
@@ -448,6 +464,17 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None):
 
     # 3. transitive reduction on the final graph
     edges_out = transitive_reduction([n["line_no"] for n in nodes_out], edges_out)
+
+    # 4. foreign-leaf pruning (user decision, Dec 26): no leaf nodes outside
+    #    the interested languages. lang_codes None -> infer from the
+    #    descendant-role nodes (fetch_graph creates those only in the
+    #    interested languages); empty -> skip (no signal).
+    if lang_codes is None:
+        lang_codes = {n["lang_code"] for n in nodes
+                      if n["role"] == "descendant" and n["lang_code"]}
+    if lang_codes:
+        nodes_out, edges_out = _prune_foreign_leaves(
+            nodes_out, edges_out, trigger_line_no, lang_codes)
     return nodes_out, edges_out
 
 
@@ -542,16 +569,74 @@ def _prune_detours(byid, alive, edges, trigger_line_no, edge_rels):
     return alive, edges
 
 
+def _prune_foreign_leaves(nodes, edges, trigger_line_no, lang_codes):
+    """Foreign-leaf pruning (user decision, Dec 26) — prepare_render step 4.
+    Drop every leaf node (out-degree 0 in the directed graph) whose lang_code
+    is not in lang_codes — the trigger excepted — together with its incoming
+    edges, iterated to a fixpoint (dropping a leaf can turn its parent into
+    a leaf). Then re-run the undirected connectivity prune from the trigger:
+    dropping a leaf can strand a node whose only link ran through it (that
+    node may keep its interested language, so the leaf rule alone would
+    leave it floating). Returns (nodes, edges)."""
+    byid = {n["line_no"]: n for n in nodes}
+    targets = set(lang_codes)
+    alive = set(byid)
+    out = {nid: set() for nid in byid}
+    radj = {nid: set() for nid in byid}
+    for s, t in edges:
+        out[s].add(t)
+        radj[t].add(s)
+
+    def foreign(nid):
+        return (byid[nid]["lang_code"] or "") not in targets
+
+    queue = deque(nid for nid in alive
+                  if nid != trigger_line_no and not out[nid] and foreign(nid))
+    while queue:
+        nid = queue.popleft()
+        if nid not in alive:
+            continue
+        alive.discard(nid)
+        for p in radj[nid]:
+            out[p].discard(nid)
+            if p != trigger_line_no and not out[p] and foreign(p):
+                queue.append(p)
+
+    # connectivity re-prune (undirected from the trigger)
+    und = {}
+    for s, t in edges:
+        if s in alive and t in alive:
+            und.setdefault(s, set()).add(t)
+            und.setdefault(t, set()).add(s)
+    seen = {trigger_line_no}
+    stack = [trigger_line_no]
+    while stack:
+        u = stack.pop()
+        for v in und.get(u, ()):
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    alive &= seen
+
+    nodes_out = [n for n in nodes if n["line_no"] in alive]
+    edges_out = [(s, t) for s, t in edges if s in alive and t in alive]
+    return nodes_out, edges_out
+
+
 def build_dot(nodes, edges, trigger, lang_codes, stats):
     """Render the collected graph as DOT source (str, UTF-8).
 
     Trimming (same-language cuts, first-green pruning, detour pruning,
-    transitive reduction) happens here via prepare_render — the route stays
-    untouched. stats["edge_rels"] (relation sets per edge pair, from
-    fetch_graph) feeds the detour step.
+    transitive reduction, foreign-leaf pruning) happens here via
+    prepare_render — the route stays untouched. stats["edge_rels"]
+    (relation sets per edge pair, from fetch_graph) feeds the detour step;
+    lang_codes feeds the foreign-leaf step. edge_rels also labels each
+    drawn arrow with its relation name(s) (user decision, Dec 26), joined
+    with '+' when a pair carries several; pairs without relation info
+    stay bare.
     """
     nodes, edges = prepare_render(nodes, edges, trigger["line_no"],
-                                  stats.get("edge_rels"))
+                                  stats.get("edge_rels"), lang_codes)
     caption = (
         f'Etymology graph for "{trigger["word"]}" '
         f'({trigger["lang_name"] or trigger["lang_code"]}) — '
@@ -560,7 +645,7 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         "target languages · grey = intermediate steps · "
         "dashed border = reconstructed form · shortcut edges omitted · "
         "same-lang derivation links trimmed · redundant derivative "
-        "detours trimmed"
+        "detours trimmed · non-target leaves trimmed"
     )
     lines = [
         "digraph etymology {",
@@ -577,7 +662,10 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         '    ranksep="0.45";',
         '    node [shape=box, style="filled,rounded", fontname="Helvetica", '
         'fontsize=11, margin="0.14,0.09"];',
-        '    edge [color="#d3d3d3", arrowsize=0.6];',
+        # edge labels (relation names) need explicit styling: the default
+        # black 14pt label text would be invisible on the dark canvas
+        '    edge [color="#d3d3d3", arrowsize=0.6, fontname="Helvetica", '
+        'fontsize=9, fontcolor="#bfbfbf"];',
         "    labelloc=\"b\";",
         "    fontsize=10;",
         '    fontcolor="#bfbfbf";',
@@ -590,8 +678,17 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         for k, v in ROLE_STYLE[n["role"]].items():
             attrs.append(f'{k}="{v}"')
         lines.append(f'    n{n["line_no"]} [{" ".join(attrs)}];')
+    edge_rels = stats.get("edge_rels") or {}
     for s, t in sorted(edges):
-        lines.append(f"    n{s} -> n{t};")
+        # arrow label = the edge's relation name(s), joined with '+' when
+        # the pair carries several; no relation info -> bare edge (callers
+        # without stats["edge_rels"] keep the old output)
+        rels = sorted(r for r in edge_rels.get((s, t), ()) if r)
+        if rels:
+            label = "+".join(rels)
+            lines.append(f'    n{s} -> n{t} [label="{_esc(label)}"];')
+        else:
+            lines.append(f"    n{s} -> n{t};")
     lines.append("}")
     return "\n".join(lines) + "\n"
 

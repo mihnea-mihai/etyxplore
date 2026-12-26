@@ -234,6 +234,50 @@ class TestDotPdf(unittest.TestCase):
                         or graph.find_dot().endswith("dot"))
 
 
+class TestEdgeLabels(unittest.TestCase):
+    """Arrow labels show the edge's relation name(s) (user decision,
+    Dec 26): raw names from stats["edge_rels"], joined with '+' (sorted)
+    when a pair carries several; edges without relation info stay bare."""
+
+    def build(self, edge_rels):
+        nodes, edges, trigger = synthetic_graph()
+        stats = {"nodes": 4}
+        if edge_rels is not None:
+            stats["edge_rels"] = edge_rels
+        return graph.build_dot(nodes, edges, trigger, ["en", "fr"], stats)
+
+    def test_single_relation_label(self):
+        dot = self.build({(1, 2): frozenset({"inh"})})
+        self.assertIn('n1 -> n2 [label="inh"];', dot)
+
+    def test_multiple_relations_joined_sorted(self):
+        dot = self.build({(1, 2): frozenset({"inh", "bor"})})
+        self.assertIn('n1 -> n2 [label="bor+inh"];', dot)
+
+    def test_edges_without_relations_stay_bare(self):
+        dot = self.build({(1, 2): frozenset({"inh"})})
+        self.assertIn("n2 -> n3;", dot)
+        self.assertIn("n2 -> n4;", dot)
+
+    def test_no_edge_rels_no_labels(self):
+        dot = self.build(None)
+        self.assertIn("n1 -> n2;", dot)
+        self.assertNotIn('[label="', dot)
+
+    def test_empty_relation_names_skipped(self):
+        dot = self.build({(1, 2): frozenset({"", "inh"})})
+        self.assertIn('n1 -> n2 [label="inh"];', dot)
+
+    def test_label_escaped_for_dot(self):
+        dot = self.build({(1, 2): frozenset({'a"b\\c'})})
+        self.assertIn('n1 -> n2 [label="a\\"b\\\\c"];', dot)
+
+    def test_edge_label_style_visible_on_dark_canvas(self):
+        dot = self.build({(1, 2): frozenset({"inh"})})
+        self.assertIn('fontcolor="#bfbfbf"', dot)
+        self.assertIn("fontsize=9", dot)
+
+
 def db_conn():
     import psycopg
     return psycopg.connect("dbname=etygraph user=postgres")
@@ -383,11 +427,12 @@ class TestDbIntegration(unittest.TestCase):
     def test_prepare_render_vietui(self):
         """User-decided render trimming incl. direct-beats-detour pruning,
         pinned on the viețui/ro example (measured Dec 26: 240 raw nodes/291
-        edges -> 139/144 without the detour rule -> 93 nodes/98 edges with
-        it). The detour rule supersedes the earlier pin that biologic(ro)/
-        microbiologie(ro) survive via their French chains — user decision,
-        this session: 'biologic to go away is fine — we have biologie (fr) >
-        biologie (ro) anyway, one step closer to the original French'."""
+        edges -> 139/144 without the detour rule -> 93/98 with it -> 91/95
+        with foreign-leaf pruning, step 4). The detour rule supersedes the
+        earlier pin that biologic(ro)/microbiologie(ro) survive via their
+        French chains — user decision, this session: 'biologic to go away is
+        fine — we have biologie (fr) > biologie (ro) anyway, one step closer
+        to the original French'."""
         line_no = self.find_entry("viețui", "ro")
         self.assertIsNotNone(line_no)
         nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
@@ -403,8 +448,8 @@ class TestDbIntegration(unittest.TestCase):
                         if n["word"] == word and n["lang_code"] == lang)
 
         self.assertEqual(len(nodes), 240)
-        self.assertEqual(len(n2), 93)
-        self.assertEqual(len(e2), 98)
+        self.assertEqual(len(n2), 91)
+        self.assertEqual(len(e2), 95)
         # detour-rule removals (superseded pin): the direct biologie(fr) ->
         # biologie(ro) edge carries the family's insight
         self.assertNotIn(line_of("biologic"), ids2)
@@ -428,6 +473,11 @@ class TestDbIntegration(unittest.TestCase):
         # ancestor->cloud same-lang edge cut, node pruned
         self.assertNotIn((line_of("viață"), line_of("viețișoară")), e2set)
         self.assertNotIn(line_of("viețișoară"), ids2)
+        # foreign-leaf pruning (step 4): vivacité(fr) dangled as a final
+        # node although only ro is interested; removing it cascaded to
+        # vivacitas(la), which was left leafless by the same cut
+        self.assertNotIn(line_of("vivacité", "fr"), ids2)
+        self.assertNotIn(line_of("vivacitas", "la"), ids2)
         # everything still connected to the trigger (undirected)
         adj = {}
         for s, t in e2:
@@ -488,6 +538,31 @@ class TestDbIntegration(unittest.TestCase):
                     seen.add(v)
                     stack.append(v)
         self.assertEqual(seen, {n["line_no"] for n in n_new})
+
+    def test_prepare_render_vitza_no_foreign_leaves(self):
+        """User-reported bug (Dec 26): vivacité(fr) showed up as a final
+        node in the viață/ro graph although only ro is interested. Step 4
+        (foreign-leaf pruning) must leave no leaf outside the interested
+        languages. Measured: 90/94 before -> 88/91 after (vivacité(fr) and,
+        cascading, vivacitas(la) removed)."""
+        line_no = self.find_entry("viață", "ro")
+        self.assertIsNotNone(line_no)
+        nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
+        trigger = next(n for n in nodes if n["role"] == "trigger")
+        n2, e2 = graph.prepare_render(nodes, edges, trigger["line_no"],
+                                      stats["edge_rels"], lang_codes=["ro"])
+        self.assertEqual((len(n2), len(e2)), (88, 91))
+        out = {}
+        for s, t in e2:
+            out.setdefault(s, set()).add(t)
+        for n in n2:
+            if n["line_no"] == line_no or out.get(n["line_no"]):
+                continue
+            self.assertIn(n["lang_code"], ["ro"],
+                          f"foreign leaf survived: {n['word']} ({n['lang_code']})")
+        words = {(n["word"], n["lang_code"]) for n in n2}
+        self.assertNotIn(("vivacité", "fr"), words)
+        self.assertNotIn(("vivacitas", "la"), words)
 
     def test_reduction_preserves_reachability(self):
         import time
@@ -680,6 +755,118 @@ class TestDetourPruning(unittest.TestCase):
         ids = {n["line_no"] for n in n2}
         self.assertIn(6, ids)
         self.assertIn((5, 6), set(e2))
+
+
+def leaf_graph():
+    """Synthetic graph for foreign-leaf pruning tests (mirrors the reported
+    viață/ro bug): 1 ancestor(ine-pro) -> 2 trigger(ro); 1 -> 3 path(fr);
+    3 -> 4 descendant(ro); 3 -> 5 path(fr) [vivacité — the foreign leaf]."""
+    nodes = [
+        {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+        {"line_no": 2, "word": "viață", "lang_code": "ro", "role": "trigger"},
+        {"line_no": 3, "word": "vivace", "lang_code": "fr", "role": "path"},
+        {"line_no": 4, "word": "vivace", "lang_code": "ro", "role": "descendant"},
+        {"line_no": 5, "word": "vivacité", "lang_code": "fr", "role": "path"},
+    ]
+    edges = [(1, 2), (1, 3), (3, 4), (3, 5)]
+    return nodes, edges
+
+
+class TestForeignLeafPruning(unittest.TestCase):
+    """Foreign-leaf pruning (prepare_render step 4, user decision Dec 26):
+    after all trimming, no leaf node (out-degree 0) outside the interested
+    languages remains — the trigger excepted."""
+
+    def test_foreign_leaf_pruned(self):
+        nodes, edges = leaf_graph()
+        n2, e2 = graph.prepare_render(nodes, edges, 2, lang_codes=["ro"])
+        ids = {n["line_no"] for n in n2}
+        self.assertEqual(ids, {1, 2, 3, 4})            # vivacité(5) gone
+        self.assertEqual(set(e2), {(1, 2), (1, 3), (3, 4)})
+
+    def test_cascade_fixpoint(self):
+        # a dangling foreign branch 3 -> 5 -> 6 with no target-language end:
+        # removing leaf 6 turns 5 into a leaf, then 3 — all must go
+        nodes, edges = leaf_graph()
+        nodes.append({"line_no": 6, "word": "vivacités", "lang_code": "fr",
+                      "role": "path"})
+        edges = [(1, 2), (1, 3), (3, 5), (5, 6)]
+        n2, e2 = graph.prepare_render(nodes, edges, 2, lang_codes=["ro"])
+        ids = {n["line_no"] for n in n2}
+        self.assertEqual(ids, {1, 2})
+        self.assertEqual(set(e2), {(1, 2)})
+
+    def test_trigger_exempt_in_foreign_language(self):
+        # the trigger stays even when its language is not interested and it
+        # is a leaf (it is the graph's subject)
+        nodes = [
+            {"line_no": 1, "word": "vivacitas", "lang_code": "la", "role": "ancestor"},
+            {"line_no": 2, "word": "vivacité", "lang_code": "fr", "role": "trigger"},
+        ]
+        n2, e2 = graph.prepare_render(nodes, [(1, 2)], 2, lang_codes=["ro"])
+        self.assertEqual({n["line_no"] for n in n2}, {1, 2})
+        self.assertEqual(set(e2), {(1, 2)})
+
+    def test_foreign_ancestor_leaf_pruned(self):
+        # ancestor 3's only out-edge (3->4) is a same-lang cut (chain->path),
+        # leaving 3 a foreign leaf with only the incoming edge 1->3
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "viață", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "vivace", "lang_code": "fr", "role": "ancestor"},
+            {"line_no": 4, "word": "vivacité", "lang_code": "fr", "role": "path"},
+        ]
+        n2, e2 = graph.prepare_render(nodes, [(1, 2), (1, 3), (3, 4)], 2,
+                                      lang_codes=["ro"])
+        self.assertEqual({n["line_no"] for n in n2}, {1, 2})
+        self.assertEqual(set(e2), {(1, 2)})
+
+    def test_interested_language_leaf_kept(self):
+        # the rule is about language, not role: a path-role leaf in an
+        # interested language survives
+        nodes, edges = leaf_graph()
+        nodes[4]["lang_code"] = "ro"
+        nodes[4]["word"] = "vivacitate"
+        n2, e2 = graph.prepare_render(nodes, edges, 2, lang_codes=["ro"])
+        ids = {n["line_no"] for n in n2}
+        self.assertIn(5, ids)
+        self.assertIn((3, 5), set(e2))
+
+    def test_lang_codes_inferred_when_absent(self):
+        # no lang_codes passed -> inferred from descendant roles (all ro
+        # here), so the fr leaf is still pruned
+        nodes, edges = leaf_graph()
+        n2, e2 = graph.prepare_render(nodes, edges, 2)
+        ids = {n["line_no"] for n in n2}
+        self.assertNotIn(5, ids)
+        self.assertIn(4, ids)
+
+    def test_no_descendants_no_signal_skips(self):
+        # no descendant-role nodes and no lang_codes -> no interested-
+        # language signal, step skipped (backward compatible)
+        nodes = [
+            {"line_no": 1, "word": "vivacitas", "lang_code": "la", "role": "ancestor"},
+            {"line_no": 2, "word": "vivacité", "lang_code": "fr", "role": "trigger"},
+            {"line_no": 3, "word": "vivace", "lang_code": "fr", "role": "path"},
+        ]
+        n2, e2 = graph.prepare_render(nodes, [(1, 2), (1, 3)], 2)
+        self.assertIn(3, {n["line_no"] for n in n2})   # foreign leaf kept
+
+    def test_stranded_node_connectivity_reprune(self):
+        # dropping foreign leaf 5 strands 4 (ro), whose only link ran
+        # through 5: the leaf rule alone would leave 4 floating, so the
+        # connectivity re-prune must remove it (helper called directly on
+        # a post-trimming graph state)
+        nodes = [
+            {"line_no": 1, "word": "vivacitas", "lang_code": "la", "role": "path"},
+            {"line_no": 2, "word": "viață", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 4, "word": "vivace", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 5, "word": "vivacité", "lang_code": "fr", "role": "path"},
+        ]
+        n2, e2 = graph._prune_foreign_leaves(
+            nodes, [(1, 2), (1, 5), (4, 5)], 2, ["ro"])
+        self.assertEqual({n["line_no"] for n in n2}, {1, 2})
+        self.assertEqual(set(e2), {(1, 2)})
 
 
 class TestRoutes(unittest.TestCase):

@@ -157,3 +157,37 @@
     test_prepare_render_energie_detours, test_prepare_render_vietui (93/98).
   - Whole-graph upper bound (literal af/bor, distinct target-lang nodes with
     ≥1 firing detour): ro 4,517 / en 1,250 / fr 131 / de 167 / it 151 / es 152.
+
+## Foreign-leaf pruning (user decision, Dec 26 — IMPLEMENTED as render-time step 4)
+
+- **No leaf nodes outside the interested languages** — user report: "viață (ro)
+  [ro]; vivacité (fr) shows up as final node although only ro is interested
+  language — you need to ensure that even after pruning no leaf nodes remain
+  which are not in the interested languages". prepare_render step 4
+  (`_prune_foreign_leaves`), running after transitive reduction so the
+  invariant holds on the returned graph: iteratively drop out-degree-0 nodes
+  whose lang_code is not in lang_codes — the trigger excepted (it is the
+  graph's subject even when its own language is not interested) — fixpoint,
+  because removing a leaf can turn its parent into a leaf; then re-run the
+  undirected connectivity prune from the trigger, because dropping a leaf can
+  strand a node whose only link ran through it. lang_codes threaded via
+  build_dot (new optional 5th param of prepare_render); direct callers
+  without it infer the set from descendant-role nodes (fetch_graph invariant:
+  descendants are created only in interested languages); empty/absent set →
+  step skipped (backward compatible).
+- **Mechanism of the bug**: vivacité(fr) is a path node whose outgoing edges
+  were removed by the same-lang cuts / first-green pruning; it kept only
+  incoming edges (vivacitas(la)→vivacité, vivace(fr)→vivacité — the latter
+  grey connective tissue), and the connectivity prune is undirected, so it
+  survived as a dangling final node.
+- **Measured**: viață/ro 90/94 → 88/91 (vivacité(fr) + cascading vivacitas(la)
+  out); viețui/ro 93/98 → 91/95 (same two nodes); energie/ro 67/70 and 83/86
+  unchanged (no foreign leaves there); mother/en+fr 148, mother/fr,
+  quickly/fr unchanged. All graphs verified fully connected after the step;
+  rendered DOT for viață/ro contains zero foreign leaves.
+- **Pinned tests**: test_graph.py::TestForeignLeafPruning (8 synthetic cases:
+  leaf pruned, fixpoint cascade, trigger exempt in foreign language, foreign
+  ancestor leaf pruned, interested-language leaf kept regardless of role,
+  lang_codes inference, no-signal skip, stranding connectivity re-prune),
+  test_prepare_render_vitza_no_foreign_leaves (the reported example),
+  test_prepare_render_vietui re-pinned 91/95. Full suite: 75 tests OK.
