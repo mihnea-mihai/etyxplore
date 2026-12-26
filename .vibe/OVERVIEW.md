@@ -25,6 +25,10 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 
 ## Schema (etygraph)
 
+Human-readable schema docs: **`db_documentation.md`** (regenerated Dec 26, commit
+b4dea41, via `document_db.py`; same comments applied as `COMMENT ON` catalog
+comments, visible in psql `\d+`).
+
 - **entries**: `line_no` INTEGER PK | `word` TEXT | `lang_code` TEXT | `pos` TEXT | `etymology_number` TEXT | `json` JSONB | `status` TEXT NOT NULL DEFAULT 'IRRELEVANT'
   - `status = 'RELEVANT'` iff at least one linked `etymology_templates` row joins to `etymology_template_types.status = 'RELEVANT'`; every other entry is `IRRELEVANT` (binary CHECK constraint)
   - `entries_pkey(line_no)` remains unchanged for row identity and foreign keys
@@ -226,11 +230,20 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   (e.g. `ety` + `inh` both pointing to the same etymon). Need a dedup strategy —
   keep all provenance rows or collapse to one edge per (source, target, relation)?
 - ~~Precompute transitive ancestor closures~~ **DONE** (Dec 26): `closure` table — 7,385,645 rows / 762 MB, min-depth, built on the affix-filtered graph by `build_closure.py`; see "Closure table (Dec 26)" section. DB now ~8.5 GB of the 20 GB VPS disk.
-- Wire closure queries into the Flask app (`/entry` graph view, DOT/PDF export) — runtime query sketches in the "Closure table (Dec 26)" section.
+- ~~Wire closure queries into the Flask app~~ **DONE** (Dec 26, commits a3aa889 +
+  2fc7a56): `/graph` permalink serves Graphviz PDFs directly — see "Graph generation"
+  section below.
+- **FUTURE (user decision, Dec 26 — design later, separate section):** language-internal
+  derivations should not count in graph descendants. Querying e.g. German Mutter with
+  English as target should stop the downward walk at the first English node (mother),
+  not continue to English-internal derivations (motherly, motherhood). Current /graph
+  shows the full descendant closure; this needs design + likely closure-table support.
+  Also recorded in `.vibe/SCOPE.md`.
+- ~~Flask webapp for exploration~~ **DONE** (Dec 25–26): search, entry permalinks,
+  loi cookie, dark theme, graph PDFs.
 - Scope decisions are in `.vibe/SCOPE.md`; coordinate before changing shared schema
   or documentation. Graph-source scans can use `entries.status = 'RELEVANT'` with
   the partial index; target recall needs separate review.
-- Flask webapp for exploration
 - **PARKED (user decision, Dec 26): gloss-based disambiguation** of the 743,784 ambiguous
   refs — prototypes committed, see "Gloss disambiguation prototypes" section below.
   Resume options only if the user revives the thread: (a) holdout eval — mask the explicit
@@ -296,6 +309,51 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   Windows SO_REUSEADDR lets two `python app.py` processes LISTEN on :5000 simultaneously,
   serving mixed old/new templates — check `netstat -ano | grep :5000` (LISTENING) before
   assuming a restart took effect.
+
+## Graph generation (Dec 26 — `graph.py`, `/graph` permalink; commits a3aa889, 2fc7a56)
+
+- **`/graph` serves the Graphviz PDF directly** (`application/pdf`, inline;
+  filename `etyxplore-<word>.pdf`). Entry params mirror `/entry` (`line=` wins;
+  else word/lang/pos/etym natural-key lookup, disambiguation page links carry
+  `line=` + `langs=` so permalinks are self-contained) plus `&langs=<csv>` target
+  languages. Language resolution: URL param → loi cookie → entry's own language.
+  30 s `statement_timeout` on graph queries; invalid langs → 400 page.
+- **Node set** (`graph.fetch_graph`): trigger + ALL ancestors (closure
+  `target_line_no = X`) + descendants of those ancestors in target languages
+  (closure `source_line_no = ANY(ancestors) AND target_lang = ANY(langs)`) +
+  **path nodes** = (ancestors of descendants) ∩ (descendants of ancestors), so the
+  induced subgraph stays connected through real affix-filtered edges only (user
+  chose greyed path nodes over dashed shortcut edges). Connectivity verified by
+  BFS test on live data. Role precedence: trigger > ancestor > descendant > path.
+- **DOT styling** (`graph.build_dot`): gold = trigger (highlighted), blue =
+  ancestors, green = target-language descendants, grey = path nodes, dashed
+  border = reconstruction (`*`-word or `-pro` lang code). Caption + legend at
+  bottom, rankdir=TB, labels = word / lang name (code) / pos · etym.
+- **Edges**: direct edges within the node set from the same affix-filtered graph
+  the closure was built from — filter constants copied from `build_closure.py`
+  (keep in sync; it is not importable, runs main() at module level). Note:
+  `edges.role` stores `''` not NULL (2.8M rows) — filter behaves identically.
+- **Node cap**: `GRAPH_NODE_CAP` env, default **1000** (raised from 500 on user
+  decision after measuring PIE-root hubs). Over cap → 413 HTML page with
+  per-language descendant counts. Measured (rendered nodes incl. path nodes):
+  mother/en+fr = 466, mother/en+fr+de+la = 552, quickly/fr = 189,
+  quickly/en = 1058 (refused at 1000), quickly/en+fr = 1072 (refused).
+- **PDF**: `dot -Tpdf` over stdin/stdout pipes, 120 s timeout; binary via
+  `ETYGRAPH_DOT` env → PATH → common paths (here:
+  `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).
+- **Entry page** shows a self-contained graph permalink built from the loi cookie
+  (falls back to the entry's own language).
+- **Tests**: `test_graph.py`, 21 tests — run `PYTHONIOENCODING=utf-8 python
+  test_graph.py`. Covers escaping, DOT styles, PDF magic, DB integration
+  (connectivity BFS over drawn edges, role invariants, cap boundaries at
+  501/552/1072 nodes), Flask test_client routes (PDF direct, 413, 400 invalid
+  langs, 404 missing line, decisive cookie-fallback via cap boundary, URL param
+  wins over cookie, /entry regressions). Verified visually via PNG render:
+  mother/fr = 80 nodes (7 ancestors, 49 fr descendants, 23 path, 8
+  reconstructions), fully connected.
+- **Running server caveat**: a `python app.py` process started before these
+  commits serves the OLD code — restart it (check `netstat -ano | grep :5000`
+  first, see Webapp section) to get `/graph`.
 
 ## Gloss disambiguation prototypes (token containment) — **PARKED** (user decision, Dec 26)
 

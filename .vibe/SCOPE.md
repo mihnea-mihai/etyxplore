@@ -104,3 +104,15 @@
 2. **Affix exclusion (the "-er" problem)**: POS + role combined filter on the traversal graph only (source POS in suffix/prefix/interfix/circumfix/infix/combining_form OR affix role). Full `edges` table kept unfiltered for display. `relation='af'` NOT filtered (would kill compounds).
 3. **Cycles**: keep edges, dedupe by min depth (184 mutual pairs, ~6.2k cyclic-region nodes, from af/bor/bf/der). l/m templates are absent from this dataset (checked: 0 template rows, not in registry, 0 edges) — not a cycle source here.
 4. **Result**: closure = 7,385,645 rows / 762 MB, max depth 13, build ~13 min (`build_closure.py`); headline relatives query 1.1 ms via indexes; DB ~8.5 GB of 20 GB. All verification passed (see OVERVIEW.md "Closure table (Dec 26)").
+
+## Graph view refinements (noted by user Dec 26 — for a LATER session, separate section)
+
+- **Language-internal derivations should not count** in graph descendants. When
+  querying e.g. German Mutter with English as a target language, the downward
+  walk should stop at the first English node (mother) — not continue from mother
+  onwards to English-internal derivations (motherly, motherhood, ...).
+  I.e. descendants = first node per target language along each path, not the
+  full downward closure within that language. User: "we will trim down them
+  later". NOT implemented in the Dec 26 /graph (which shows full descendant
+  closure); needs design + likely closure-table support. See OVERVIEW.md
+  "Graph generation" section for the current implementation.
