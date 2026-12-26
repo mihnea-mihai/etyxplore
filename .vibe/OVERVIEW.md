@@ -8,9 +8,9 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
 2. **`trim_wiktextract.py`** → **`input/trimmed-wiktextract.jsonl`** (~2.3 GB, ~7 min)
    - Keeps: `word`, `lang_code`, `lang`, `pos`, `etymology_number`,
      `senses` (first 3, `glosses` + `form_of` — form_of added Dec 26, see
-     "Form_of edges" section below; the live DB still has the old trim
-     until the coordinated rebuild runs), `etymology_templates` (no `expansion`)
-3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~3 min)
+     "Form_of edges" section below; the coordinated rebuild RAN Dec 26 evening,
+     see "Full pipeline rebuild" section above), `etymology_templates` (no `expansion`)
+3. **`build_db.py`** → **PostgreSQL DB `etygraph`** (~11 min measured in the Dec 26 evening rebuild — the old "~3 min" figure was stale)
    - Drops/recreates the DB **with `ENCODING 'UTF8' LC_COLLATE 'C' LC_CTYPE 'C'`** (see incident below)
    - One-pass Python parse + COPY of all columns (raw line → `json` JSONB)
    - `languages`, `etymology_templates`, and the `etymology_template_types` registry
@@ -24,6 +24,81 @@ Etymology graph explorer. Processing wiktextract data into a queryable graph.
      (RELEVANT iff the language has ≥1 RELEVANT entry); guarded one-time live
      migration is `migrate_language_status.py` (already run Dec 26, without
      dropping the DB: 2,734 RELEVANT / 2,428 IRRELEVANT, 0 mismatches)
+
+## Full pipeline rebuild (Dec 26, evening) — COMPLETED, all verifications passed
+
+Run at user request ("regenerate everything" → full pipeline rebuild), runbook from
+"Form_of edges" below; both coordinating sessions had concluded. Each step ran as a
+background process with output checked between steps.
+
+1. trim_wiktextract.py — exit 0, ~7 min. input/trimmed-wiktextract.jsonl = 11,121,531
+   lines / 2,647,614,943 bytes (old 2.39 GB; growth = kept form_of). Spot-check: line
+   3273562 (centenarium) keeps form_of in both senses.
+2. build_db.py — exit 0, 652.6 s (~11 min; the "~3 min" in Pipeline above was STALE).
+   All built-in sanity checks OK, counts identical to ground truth: entries 11,121,531
+   (50,133 NULL word), languages 5,162 rows / 11,071,398 tallied, 11 diacritic flags,
+   etymology_templates 6,509,434 (matches json), registry 1,113 names, entries.status
+   2,909,138 RELEVANT / 8,212,393 IRRELEVANT, languages.status 2,755 / 2,407. No WARNINGs.
+3. create_edges_table.py — ok.
+4. build_edges.py — exit 0, 1286.4 s (~21 min). Template edges 4,576,083 + form_of edges
+   5,447,066 = TOTAL 10,023,149. form_of refs 5,747,878 = edges + 119,844 unresolved +
+   178,969 ambiguous + 1,918 self-loops + 81 duplicate pairs. Template-pass unresolved
+   1,073,007 (old 1,145,041), ambiguous 749,209 (old 743,784). 'form_of' registered
+   RELEVANT in etymology_template_types by the build (FK requirement).
+5. build_closure.py — exit 0, 719.7 s (~12 min), RESULT OK. Audit: affix filter removed
+   1,111,983 edge rows (11.1%); form_of_rows=5,447,066 excluded from traversal.
+   filtered_pairs=2,538,045 (old 2,487,553; guard [1M, 3,228,687] passed),
+   sources=741,627, nodes=2,260,098. Closure 7,767,979 rows (old 7,385,645) / 738 MB /
+   max_depth 14 (old 13). Self-verify: depth1 == filtered_pairs, self_pairs=0,
+   null_langs=0, witness sampled 261,901 with 0 violations.
+
+Live counts after rebuild (supersede earlier "live counts" below):
+- edges 10,023,149 = template 4,576,083 + form_of 5,447,066. Template match_types:
+  exact 3,846,642 / reconstruction 366,097 / diacritic_fold 296,036 /
+  diacritic_fold_reconstruction 861 — BYTE-IDENTICAL to the pre-rebuild build
+  (determinism check passed) — plus 66,447 lang_parent:* edges (101 distinct parent
+  codes; top la:exact 17,324, la:diacritic_fold 17,130, fa:exact 9,033, grc:exact 2,729).
+  form_of match_types: exact 4,343,467 / diacritic_fold 1,103,539 / reconstruction 60.
+- closure 7,767,979 rows / 738 MB / max depth 14. Depth histogram: 1: 2,538,045 /
+  2: 2,333,865 / 3: 1,492,228 / 4: 795,377 / 5: 374,827 / 6: 154,688 / 7: 56,029 /
+  8: 16,867 / 9: 4,396 / 10: 1,067 / 11: 346 / 12: 193 / 13: 49 / 14: 2.
+- DB size 9,494 MB (~9.5 GB of the 20 GB VPS budget; was ~8.5 GB).
+
+Runbook verification:
+- centenarium (3273562) form_of edge from centenarius (3273561, la), match_type=
+  diacritic_fold, relation=form_of — as predicted. PASS
+- 0 form_of leakage into closure: pair (3273561,3273562) absent from closure; EXTRACT_SQL
+  excludes template_name='form_of'; depth1 == filtered_pairs. PASS
+- test_graph.py: 101 tests, 95 pass / 6 FAIL — all stale DB pins (expected per
+  TEST_CASES breadcrumb): cap_refusal_boundary 501→512 & 1072→1079; default_cap_refusal
+  1072→1079; energie_detours (83,86)→(87,90); vietui raw nodes 240→250; vitza
+  (76,77)→(82,84); graph_too_large page 1072→1079. Pin re-measurement PENDING user
+  decision — do not rewrite pins without asking.
+- Pin re-measurement DONE (user approved, Dec 26 evening): all pins updated in
+  test_graph.py, suite re-run 101/101 OK. New values: mother en+fr+de+la cap=500
+  refuses at 512 (was 501), renders 564 at default cap (was 552); quickly en+fr
+  1079 (was 1072), quickly fr 190 (was 189), quickly en 1074 (comment, was 1058);
+  viețui/ro 250 raw -> 90/95 rendered (was 240 -> 83/87); energie/ro 232 raw ->
+  87/90 no-rels -> 59/59 with-rels (was 227 -> 83/86 -> 55/55); viață/ro 82/84
+  (was 76/77). Growth attribution verified: rendered-edge growth is form_of /
+  lang_parent class (viețui 5+1 pairs, viață 5+1, energie 0+2, cântar 1+7,
+  mother 1+3). ONE semantic pin change: viețișoară(ro) flipped from pruned to
+  rendered in the viețui test — the rebuild added a form_of edge
+  viață(996576) -> viețișoară(10268231) and prepare_render step 1(d) exempts
+  form_of identity links from same-lang cuts (user decision Dec 26), so the
+  link now survives by design; assertion flipped assertNotIn -> assertIn with
+  an explanatory comment. Flagged to user for veto.
+- TEST_CASES.md re-check (post-rebuild, programmatic via fetch_graph +
+  prepare_render): viață [ro] — vitalitate NOT rendered, vital + viperin
+  rendered (case holds). cântar [ro] — centenarium(la, 3273562) and
+  centenarius(la, 3273561) BOTH rendered and the form_of edge
+  3273561 -> 3273562 is drawn with edge_rels={form_of} (case 1 now passes
+  live for the first time; rendered graph 89 nodes vs 67 pre-rebuild);
+  cinquecentist(ro) pruned, cinquecento(ro) rendered (case 2 holds).
+  carte/hârtie still ignorable (outdated dump).
+- Flask :5000: server (PID 8624) was running at rebuild start; DROP ... WITH (FORCE)
+  severed its connections and the process is now GONE (no listener). Restart is the
+  user's word.
 
 ## Schema (etygraph)
 
@@ -87,13 +162,13 @@ comments, visible in psql `\d+`).
   - `relation` = template name or `:keyword` from packed refs (e.g. `inh`, `bor`, `afeq`);
     `role` = component role (`base`, `suffix`, `prefix`, `component`, `root`, `alternate`)
   - `raw_args`/`raw_target_lang`/`raw_target_word` preserve provenance for audit
-  - Built by **`build_edges.py`** (~17 min): two-pass approach — Pass 1 collects unique
+  - Built by **`build_edges.py`** (~21 min measured Dec 26 evening rebuild, incl. form_of pass 3; old figure ~17 min): two-pass approach — Pass 1 collects unique
     (lang_code, word) pairs + source line_nos from all RELEVANT templates; bulk-loads
     matching entries + source POS into memory; Pass 2 streams templates via server-side
     cursor on a read connection while a separate write connection does batched INSERTs
   - Diacritic folding uses `languages.diacritic_stripping` flag (preloaded at build start);
     fold tried only when exact + reconstruction all miss AND target lang is flagged
-  - Live counts (re-verified via psql after the rebuild completed): **4,509,636 edges** = exact 3,846,642 /
+  - SUPERSEDED Dec 26 evening (see "Full pipeline rebuild" section above for current counts). Pre-rebuild live counts (re-verified via psql after that build completed): **4,509,636 edges** = exact 3,846,642 /
     reconstruction 366,097 / diacritic_fold 296,036 / diacritic_fold_reconstruction 861.
     NO `_ambiguous` rows: build_edges.py (commit d588988, 'Etymology graph edges' session) now drops
     ambiguous refs entirely (no edge created). That session's build summary: **743,784 ambiguous refs**
@@ -106,7 +181,7 @@ comments, visible in psql `\d+`).
   - Transitive **min-depth** closure over the **affix-filtered** graph (see "Closure table (Dec 26)" section): every reachable (ascendant, descendant) pair, `depth` = minimum hops (depth 1 = direct documented edge = "rank 0" of the original proposal). Direction matches edges (source = ascendant, target = descendant).
   - Constraints: `closure_no_self_loop` CHECK, `closure_unique_pair` UNIQUE (source_line_no, target_line_no) — the unique index also serves source-prefix scans
   - Indexes: `closure_target_idx` (target_line_no) for up-walks, `closure_source_lang_idx` (source_line_no, target_lang) for the known-languages relatives query
-  - Built by **`build_closure.py`** (~13 min, drops/recreates the table). Live counts (Dec 26): **7,385,645 rows / 762 MB**, max depth 13
+  - Built by **`build_closure.py`** (~12 min measured Dec 26 evening rebuild; old figure ~13 min, drops/recreates the table). SUPERSEDED live counts (pre-rebuild, Dec 26): **7,385,645 rows / 762 MB**, max depth 13 — current counts in "Full pipeline rebuild" section above
 
 ## Database documentation (Dec 26, commit b4dea41)
 
@@ -152,7 +227,7 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
 
 **Other graph measurements (Dec 26 probes)**: unfiltered distinct pairs 3,228,687; 756,999 sources / 2,044,354 targets; max in-degree 33 (up-branching tiny), max out-degree 10,167, avg 5.96; only 171 nodes have ≥1000 children, 3,036 have ≥100; 304,106 root nodes (no incoming edges); unfiltered full-closure estimate ≈ 12.5M pairs (top-30 hubs measured exactly: 179,870 descendants combined; random-source mean 16.3 descendants, typical depth ≤ 8); top-15 unfiltered hubs all affix-like (ly, un, -re, -s-, non, -mente, ness, -ness, -n-, -inen, -owy, -ny, -o-, -mento). Probe script closure_estimate.py deleted after use.
 
-**Disk**: DB was 7,773 MB before closure; +762 MB → **~8.5 GB of the 20 GB VPS budget**.
+**Disk**: DB was 7,773 MB before closure; +762 MB → **~8.5 GB of the 20 GB VPS budget**. After the Dec 26 evening rebuild (form_of edges added): **9,494 MB (~9.5 GB)**.
 
 ## Verified ground truth (Dec 25 — file == DB, all query forms agree)
 
@@ -527,7 +602,7 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   same commit per their request. Thread parked by user decision — resume only if revived;
   see Next steps for the two resume options (holdout eval / hand-labeling).
 
-## Form_of edges (Dec 26 — scripts committed d56a459, pipeline NOT yet run)
+## Form_of edges (Dec 26 — scripts committed d56a459, pipeline RUN Dec 26 evening — see "Full pipeline rebuild" section above)
 
 Session: "Centenarium JSONL lookup" (this session). Coordinates with the
 "TEST_CASES.md graph issues" session (their case 3 = centenarium belongs to
@@ -570,7 +645,7 @@ extract_form_of_pairs yields exactly [('centēnārius', {'word': ...})]
 **0 non-array form_of values; 0 objects without 'word'** — the @>
 prefilter and the extractor miss nothing.
 
-**Pipeline when both sessions are done** (each as a background process):
+**Pipeline when both sessions are done** (each as a background process) — **DONE Dec 26 evening, results in "Full pipeline rebuild" section above**:
 `trim_wiktextract.py` (~7-10 min) → `build_db.py` (~3 min, DROP DATABASE —
 destroys edges/closure) → `create_edges_table.py` → `build_edges.py`
 (~17 min + form_of pass) → `build_closure.py` (~13 min). Then verify:
@@ -591,10 +666,11 @@ if wanted.
   implemented the prepare_render step-1 exemption for relation='form_of'
   (same-lang cuts) + TestFormOfEdges, 97 tests OK; user decision: **NO
   foreign-leaf exemption** for form_of-only leaves.
-- **Pipeline still NOT run** — blocked on their done-signal (they await
-  the user's viață/viperin/vitalitate pruning-rule decision). Whoever
-  starts it later: use the runbook above ("Pipeline when both sessions
-  are done"), then the verification list in the same section. After the
+- **Pipeline still NOT run** at that point — blocked on their done-signal (they await
+  the user's viață/viperin/vitalitate pruning-rule decision). SUPERSEDED: the rebuild
+  RAN Dec 26 evening (see "Full pipeline rebuild" section above); whoever re-runs it
+  later: use the runbook above ("Pipeline when both sessions are done"), then the
+  verification list in the same section. After the
   rebuild, the TEST_CASES session re-verifies DB-integration tests and
   the TEST_CASES.md graphs; the :5000 server needs a restart (user's
   word) before it serves the new graph.py.
@@ -632,7 +708,12 @@ real PDF renders (viață [ro] 76 nodes: viperin/viperă/vital rendered,
 vitalitate pruned; cântar [ro] 67 nodes: cinquecentist pruned, cinquecento
 rendered). **After the form_of rebuild these DB pins must be re-measured**
 (edges/closure change) and the TEST_CASES graphs re-checked; restart the
-:5000 server (user's word) to serve the new graph.py. The rebuild itself is
+:5000 server (user's word) to serve the new graph.py. STATUS Dec 26 evening: rebuild
+ran (see "Full pipeline rebuild" above); pins re-measured and updated Dec 26
+evening (suite 101/101 OK) and TEST_CASES graphs re-checked — see rebuild
+section; the
+:5000 server is DOWN (killed by the FORCE drop) — restart is the user's word (user
+said they will restart it themselves). The rebuild itself is
 independent of these render-time changes — runbook in "Form_of edges" above;
 the form_of session has concluded, so whoever runs it uses that runbook.
 
