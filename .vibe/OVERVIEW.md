@@ -292,6 +292,16 @@ injected via pypdf (`word (lang) [langs]`).
 - Git Bash `/tmp` is NOT shared with native Windows Python — use project-relative paths
 - Graphviz: `C:\Program Files\Graphviz\bin\dot.exe` (or set `ETYGRAPH_DOT`)
 - pypdf required for PDF title injection (`pip install pypdf`)
+- PDF font stack: `graph.GRAPHVIZ_FONT` (env `ETYGRAPH_FONT`), default
+  `"Segoe UI, Noto Sans, DejaVu Sans, sans-serif"` — a pango family list
+  applied at graph/node/edge level in `build_dot`. Old default `Helvetica`
+  (→ Arial on Windows) rendered PIE subscript digits (U+2080–2089), Arabic
+  and most non-Latin scripts as hex-box tofu (~21% of the 19k non-ASCII
+  chars in RELEVANT entries rendered; new stack ~90%, rest are rare scripts
+  needing script-specific Noto fonts). Detect tofu in a PDF: chars drawn
+  under a Type3 font (pymupdf rawdict span font starts with "Type3").
+  Verification scripts: `attic/font_test*.py`, `attic/char_inventory.py`,
+  `attic/char_coverage.py`, `attic/verify_biomass.py`.
 
 ## Known limitations
 

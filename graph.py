@@ -80,6 +80,21 @@ BORROW_RELS = frozenset({"bor", "ubor", "lbor"})
 GRAPH_NODE_CAP = int(os.environ.get("GRAPH_NODE_CAP", "1000"))
 DOT_TIMEOUT = int(os.environ.get("GRAPHVIZ_TIMEOUT", "120"))
 
+# Font stack for all PDF text (graph caption, node labels, edge labels).
+# pango (graphviz's -Tpdf renderer) honors a comma-separated family list:
+# the first installed family wins, with per-character fallback for glyphs it
+# lacks. The old default "Helvetica" maps to Arial on Windows, which lacks
+# PIE subscript digits (U+2080-2089), Arabic and most non-Latin scripts —
+# those rendered as hex-box tofu (measured Dec 26 over the 19k non-ASCII
+# chars in RELEVANT entries: Helvetica renders ~21%, this stack ~90%; the
+# remainder are rare scripts needing script-specific Noto fonts). Segoe UI
+# first keeps the current Arial-like look on Windows; Noto Sans/DejaVu Sans
+# cover Linux (the VPS deployment); sans-serif is the generic last resort.
+# Override with ETYGRAPH_FONT (single family or another comma list).
+GRAPHVIZ_FONT = os.environ.get(
+    "ETYGRAPH_FONT", "Segoe UI, Noto Sans, DejaVu Sans, sans-serif"
+)
+
 ROLE_STYLE = {
     "trigger": {"fillcolor": "#ffd966", "color": "#bf9000", "penwidth": "2.5"},
     "ancestor": {"fillcolor": "#dae8fc", "color": "#6c8ebf"},
@@ -816,14 +831,15 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         '    margin="0";',
         '    nodesep="0.22";',
         '    ranksep="0.45";',
-        '    node [shape=box, style="filled,rounded", fontname="Helvetica", '
+        f'    node [shape=box, style="filled,rounded", fontname="{_esc(GRAPHVIZ_FONT)}", '
         'fontsize=11, margin="0.14,0.09"];',
         # edge labels (relation names) need explicit styling: the default
         # black 14pt label text would be invisible on the dark canvas
-        '    edge [color="#d3d3d3", arrowsize=0.6, fontname="Helvetica", '
+        f'    edge [color="#d3d3d3", arrowsize=0.6, fontname="{_esc(GRAPHVIZ_FONT)}", '
         'fontsize=9, fontcolor="#bfbfbf"];',
         "    labelloc=\"b\";",
         "    fontsize=10;",
+        f'    fontname="{_esc(GRAPHVIZ_FONT)}";',
         '    fontcolor="#bfbfbf";',
         f'    label="{_esc(caption)}";',
     ]
