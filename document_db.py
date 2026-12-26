@@ -63,9 +63,9 @@ TABLE_COMMENTS = {
     "etymology_template_types": (
         "Registry of every distinct etymology template name with its curation status. "
         "Parent of the FKs from etymology_templates.name and edges.template_name; derives "
-        "entries.status. RARE has first precedence (names outside the top 25 by row "
-        "coverage), then lateral = IRRELEVANT, metadata = METADATA, "
-        "directional/component = RELEVANT."
+        "entries.status. RARE has first precedence (tail names together covering at most "
+        "1% of all template rows, i.e. bottom 1% by cumulative row coverage), then "
+        "lateral = IRRELEVANT, metadata = METADATA, everything else = RELEVANT."
     ),
     "etymology_templates": (
         "One row per object in each entry's json->'etymology_templates' array. "
@@ -127,9 +127,10 @@ COLUMN_COMMENTS = {
         "Primary key. Template name as it appears in wiktextract etymology_templates "
         "(e.g. 'ety', 'inh', 'cog').",
     ("etymology_template_types", "status"):
-        "Curation status: RELEVANT (18 directional/component templates in the top 25), "
-        "IRRELEVANT (lateral cog/doublet), METADATA (yesno/glossary/etymid/m-g/lit), RARE "
-        "(1,088 names outside the top 25 by row coverage - no later semantic checks). "
+        "Curation status: RELEVANT (142 names - the 18 directional/component families "
+        "plus names without edge-extraction rules yet), IRRELEVANT (lateral cog/doublet "
+        "family), METADATA (yesno/glossary/etymid/m-g/lit), RARE (960 tail names that "
+        "together cover <=1% of all template rows - no later semantic checks). "
         "CHECK constraint allows exactly these four values.",
     ("etymology_templates", "line_no"):
         "FK -> entries(line_no). The entry carrying this template.",

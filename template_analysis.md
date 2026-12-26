@@ -672,3 +672,614 @@ Examples (line_no: word [lang_code]):
 10665956:Serangium [mul]
 ```
 
+
+## Newly RELEVANT templates (bottom-1% RARE rule): args schema (inferred from 30 random examples each) + examples
+
+The bottom-1% cumulative-coverage RARE rule (`template_types.py`, applied live by `migrate_template_types.py`) reclassified 128 template names out of `RARE` (124 → `RELEVANT`, 4 lateral variants → `IRRELEVANT`); the 26 below are the top 25 newly-`RELEVANT` names by row count plus `clipping`. Sampling here is deterministic (md5-ordered) so re-runs reproduce the same examples. For the argument-to-entry lookup mappings inferred from these samples, see [section 9 of `template_lookup.md`](template_lookup.md).
+
+| # | name | rows |
+|---|------|------|
+| 1 | `nonlemma` | 26,286 |
+| 2 | `categorize` | 23,365 |
+| 3 | `com+` | 21,952 |
+| 4 | `dercat` | 18,792 |
+| 5 | `ja-r` | 16,912 |
+| 6 | `m+` | 15,247 |
+| 7 | `ko-etym-sino` | 14,470 |
+| 8 | `confix` | 14,292 |
+| 9 | `vi-etym-sino` | 14,103 |
+| 10 | `zh-l` | 12,564 |
+| 11 | `blend` | 12,273 |
+| 12 | `calque` | 12,071 |
+| 13 | `unk` | 11,867 |
+| 14 | `pre` | 11,122 |
+| 15 | `internationalism` | 10,522 |
+| 16 | `liushu` | 10,087 |
+| 17 | `lang` | 9,905 |
+| 18 | `etydate` | 9,790 |
+| 19 | `Han compound` | 9,174 |
+| 20 | `nv-prefix` | 8,890 |
+| 21 | `unc` | 8,717 |
+| 22 | `och-l` | 7,744 |
+| 23 | `ltc-l` | 7,598 |
+| 24 | `der+` | 7,301 |
+| 25 | `wp` | 6,976 |
+| 26 | `clipping` | 6,218 |
+
+### `nonlemma` — 26,286 rows
+
+Args schema inferred from 30 random examples:
+
+_All 30 sampled rows have empty args (`{}`) — verified against the full table: 26,286/26,286 `nonlemma` rows carry no arguments. The template takes no parameters; it marks the entry as a non-lemma (inflected) form._
+
+Examples (line_no: word [lang_code]):
+
+```
+39800:mana [nn], 216368:gad [gd], 227184:lave [fr], 239293:scan [nl], 435033:zorg [nl], 544387:gås [da],
+544555:steun [nl], 699362:palpito [it], 885247:انتها [fa], 935448:alleni [it], 1686926:neven [nl],
+2451385:spitst [nl], 3869249:guoddá [se], 5500138:nemme [da], 6847448:handballen [nl], 7196980:Thiers [en],
+8799863:vingla [nb], 9275232:polití [cs], 10158142:жуйні [uk], 10407778:-иста [uk], 10516997:அன்றைக்கு [ta],
+10574258:шорын [udm], 10710880:heuvelen [nl], 10746919:meljevninger [nb], 10752706:U-en [nb],
+10822216:grautinga [nb], 10920897:smelzende [gmh], 10960380:fokkene [nb], 10960955:forsvinningspunktet [nb],
+10962015:g-mollen [nb]
+```
+
+### `categorize` — 23,365 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "zh"
+- `2`: str×30, present in 30/30, e.g. "Han phono-semantic compounds"
+
+Examples (line_no: word [lang_code]):
+
+```
+51349:倱 [za], 53679:刑 [zh], 55986:叔 [zh], 64949:嬄 [zh], 65867:宾 [zh], 75117:掠 [zh], 96662:目 [zh], 97167:睛
+[zh], 112764:藟 [zh], 129583:鍬 [zh], 134350:霍 [zh], 2418096:nữ [vi], 2695325:cốt [vi], 4588053:㧦 [zh],
+5301620:Nghiêm [vi], 6821568:lân cận [vi], 6927667:điếm [vi], 6930185:miễn trừ [vi], 6937313:Mãn [vi],
+6956811:phì đại [vi], 6966096:an khang thịnh vượng [vi], 6991525:Duy Ngô Nhĩ [vi], 7254420:soạn thảo [vi],
+7966454:hợp pháp hoá [vi], 8774886:Hải Châu [vi], 9227213:cảm tính [vi], 10088438:𩈪 [vi], 10164840:anh vũ
+[vi], 10357676:𧠅 [vi], 10629309:hàn lâm viện [vi]
+```
+
+### `com+` — 21,952 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "te"
+- `2`: str×30, present in 30/30, e.g. "మడ్డు"
+- `3`: str×30, present in 30/30, e.g. "కత్తి"
+- `4`: str×2, present in 2/30, e.g. "sendiri"
+- `alt2`: str×1, present in 1/30, e.g. "भागा"
+- `t1`: str×15, present in 15/30, e.g. "hill, mountain"
+- `t2`: str×14, present in 14/30, e.g. "snake"
+- `tr1`: str×2, present in 2/30, e.g. "egóz"
+- `tr2`: str×2, present in 2/30, e.g. "mélekh"
+
+Examples (line_no: word [lang_code]):
+
+```
+1878686:మడ్డుకత్తి [te], 4103451:కొండచిలువ [te], 6545796:jari tengah [ms], 7191457:jødehad [da],
+8382591:นิติบัญญัติ [th], 8700408:pakal [dra-pro], 8836227:వాతెర [te], 9228329:rörelsefrihet [sv],
+9294141:אגוז מלך [he], 9715287:mordlysten [sv], 9754230:bonusspår [sv], 9794941:militärregim [sv],
+9854488:चन्द्रभागा [sa], 9867946:kompetensområde [sv], 9888473:terroroffer [sv], 9986188:smörklimp [sv],
+10015496:guldmakrill [sv], 10057300:beemdkroon [nl], 10114951:kampanye negatif [id], 10122203:dinding pemikul
+[id], 10189260:tankeform [da], 10317655:merah pelangi [id], 10343372:Acquapendente [it], 10425348:tepung naik
+sendiri [ms], 10449888:vänsterjabb [sv], 10701256:ล่วงละเมิด [th], 10742642:పెట్టినపేరు [te], 10759085:bahasa
+holofrastis [id], 10787807:Hilfsangebot [de], 10953730:statsministerkandidat [sv]
+```
+
+### `dercat` — 18,792 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "dsb"
+- `2`: str×30, present in 30/30, e.g. "ine-bsl-pro"
+- `3`: str×15, present in 15/30, e.g. "ine-pro"
+- `4`: str×5, present in 5/30, e.g. "ine-pro"
+- `5`: str×1, present in 1/30, e.g. "ar"
+- `inh`: str×12, present in 12/30, e.g. "2"
+
+Examples (line_no: word [lang_code]):
+
+```
+25468:góra [dsb], 49247:mayonnaise [en], 146316:thank [sco], 178063:ovi [krl], 195796:veg [nb], 209239:dock
+[sv], 231765:mort [ca], 388168:cild [ang], 485718:schießen [de], 530224:Gesetz [gsw], 532157:sunna [odt],
+542619:3D [nb], 851832:cà phê [vi], 945019:marchi [nrf], 1200919:alfajor [es], 1517458:dvanajst [sl],
+2502326:brumme [gmw-ecg], 3320683:brucus [la], 3702549:fresc [pro], 4044758:gewagen [dum], 4173867:klimban
+[osx], 4407858:Lapislazuli [de], 5499636:элеватор [sah], 5588555:derisible [en], 7313596:કૃષ્ણ [gu],
+8033446:ಇಶಾರೆ [kn], 8046815:æmyrge [ang], 8778618:блъгаринъ [cu], 10266574:adlacrimo [la], 10940698:embetsgård
+[nb]
+```
+
+### `ja-r` — 16,912 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "回"
+- `2`: str×27, present in 27/30, e.g. "かい"
+- `3`: str×12, present in 12/30, e.g. "child"
+- `gloss`: str×1, present in 1/30, e.g. "silica"
+- `lit`: str×1, present in 1/30, e.g. "urgent, emergency + life saving + room"
+- `pos`: str×5, present in 5/30, e.g. "ateji"
+- `rom`: str×9, present in 9/30, e.g. "-"
+- `t`: str×2, present in 2/30, e.g. "end"
+
+Examples (line_no: word [lang_code]):
+
+```
+76864:改 [zh], 101314:箏 [ja], 113482:蚕 [ja], 124317:轡 [ja], 221470:yen [en], 386781:二十 [ja], 430822:にわか [ja],
+823557:土竜 [ja], 1548960:Rikscha [de], 2298639:金融 [zh], 3529177:遠江 [ja], 3908090:跨がる [ja], 3986766:つけ [ja],
+4247844:於ける [ja], 4267953:済まない [ja], 4283714:生い立ち [ja], 5374980:八岐大蛇 [zh], 5616042:メイク [ja], 6917383:มังงะ
+[th], 7129473:逸早 [ja], 7523397:太政 [ja], 7570560:民雄 [zh], 7876433:もはら [ja], 7905542:シリカゲル [ja], 8046139:注意書き
+[ja], 8061790:やりかえす [ja], 8066377:詰め [ja], 8251098:おとこなき [ja], 8275949:unit gawat darurat [id], 8440427:キレ芸
+[ja]
+```
+
+### `m+` — 15,247 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "grc"
+- `2`: str×29, present in 29/30, e.g. "κυριακόν"
+- `3`: str×6, present in 6/30, e.g. "*zeel"
+- `4`: str×3, present in 3/30, e.g. "uncle"
+- `t`: str×3, present in 3/30, e.g. "lāmaḏ"
+- `tr`: str×3, present in 3/30, e.g. "l"
+- `w`: str×2, present in 2/30, e.g. "1"
+
+Examples (line_no: word [lang_code]):
+
+```
+13465:church [en], 160614:Birne [de], 187301:wie [hrx], 320760:Kaffee [de], 423659:slowworm [en], 435026:ziel
+[nl], 553161:ف [ar], 553284:ل [ar], 845884:morue [fr], 2045427:тюрьма [ru], 2175701:avunculaire [fr],
+2238104:flauw [nl], 3403353:at- [lv], 4403983:smikraz [gem-pro], 4468508:бампер [ru], 5009481:jahat [ms],
+7898556:stahlī [gmw-pro], 7937655:бүттүүн [sah], 8501547:haşlamak [tr], 8533738:-এর [bn], 9061283:nuija [urj-
+fin-pro], 9231010:плячка [bg], 9248123:шикалка [bg], 9805287:kruktutere [srn], 9861520:campaniolus [la],
+10050989:climette [fr], 10285680:𑀤𑀩𑁆𑀩𑀇 [pra], 10466198:iaró [ga], 10641928:bayramlıq [az], 10674189:œre [gmh]
+```
+
+### `ko-etym-sino` — 14,470 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "三月"
+- `2`: str×10, present in 10/30, e.g. "front, façade"
+- `3`: str×6, present in 6/30, e.g. "도체(導體)"
+- `4`: str×6, present in 6/30, e.g. "conductor"
+- `5`: str×1, present in 1/30, e.g. "字"
+- `6`: str×1, present in 1/30, e.g. "character"
+- `genitive`: str×1, present in 1/30, e.g. "y"
+- `nocat`: str×1, present in 1/30, e.g. "y"
+
+Examples (line_no: word [lang_code]):
+
+```
+243286:삼월 [jje], 832646:평화 [ko], 5051084:정면 [ko], 5053864:미용사 [ko], 5181062:감람 [ko], 5259412:반도체 [ko],
+5884619:나한 [ko], 6098192:원시 [ko], 6918403:탄환열차 [ko], 7212798:쾌락 [ko], 7523496:룡 [ko], 7543042:중매 [ko],
+7835805:야차 [ko], 8003210:무능력 [ko], 8159823:촉매 [ko], 8201839:소외 [ko], 8207670:령서 [ko], 8715228:협착 [ko],
+8757481:군항 [ko], 8868091:망각 [ko], 8979471:태권 [ko], 9070976:일방 [ko], 9303686:동체 [ko], 9821060:보병궁 [ko],
+9840538:음가자 [ko], 10066382:맹수 [ko], 10401108:지치 [ko], 10440984:빙실 [ko], 10466751:차체 [ko], 10788261:조건법 [ko]
+```
+
+### `confix` — 14,292 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "en"
+- `2`: str×30, present in 30/30, e.g. "necro"
+- `3`: str×30, present in 30/30, e.g. "opsy"
+- `4`: str×12, present in 12/30, e.g. "ly"
+- `gloss2`: str×1, present in 1/30, e.g. "rank; row"
+- `t1`: str×1, present in 1/30, e.g. "world, universe"
+- `t2`: str×1, present in 1/30, e.g. "ruler"
+
+Examples (line_no: word [lang_code]):
+
+```
+221535:necropsy [en], 282352:gravitropism [en], 312959:mikroskop [da], 315481:cosmocrat [en],
+567085:endomorphism [en], 792961:semiyearly [en], 1255129:tendovaginitis [en], 1480929:unerlässlich [de],
+1502874:hyperlipidaemia [en], 1857980:syringomyelia [en], 2174763:coprologia [it], 2192753:icnologia [it],
+2284329:epatografia [it], 2328887:monospermia [it], 2509356:ectothermy [en], 2756470:monomorphous [en],
+2775019:ethogram [en], 3128916:multivocality [en], 3374396:gangliectomy [en], 3891161:spherograph [en],
+3976662:acrokinesis [en], 4059062:pygal [en], 4100984:desrengier [fro], 4562083:endeutar [ca],
+5141328:hypercalcemic [en], 5614818:deglycosylase [en], 6113797:dehaemoglobinise [en], 6684741:rücklaufend
+[de], 7199282:pantoscope [en], 7907314:meteoroscopia [it]
+```
+
+### `vi-etym-sino` — 14,103 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "裙"
+- `2`: str×19, present in 19/30, e.g. ""
+- `3`: str×16, present in 16/30, e.g. "quần"
+- `4`: str×9, present in 9/30, e.g. "long"
+- `5`: str×1, present in 1/30, e.g. "琴"
+- `hv`: str×3, present in 3/30, e.g. "n"
+
+Examples (line_no: word [lang_code]):
+
+```
+797178:cùn [vi], 1243769:hoà bình [vi], 2691874:họ [vi], 2696385:bồi [vi], 5295014:Tiên [vi], 5421422:điện trở
+[vi], 6591492:ỷ [vi], 6871162:Hà Nam [vi], 6905921:sở trường [vi], 6911974:tập thể [vi], 6936924:dẫn đầu [vi],
+7044761:đáp [vi], 7063963:biếc [vi], 7087971:ngoại thất [vi], 7239013:tồn [vi], 7792062:côn đồ [vi],
+8337367:tiếp điểm [vi], 8362734:phát điên [vi], 8362844:cận điểm [vi], 8440946:lưu học sinh [vi], 8481346:bất
+hợp tác [vi], 8760808:tiểu tử [vi], 8839464:châu Úc [vi], 8999159:cường đạo [vi], 9051498:đạo hàm [vi],
+9245307:độc huyền cầm [vi], 9297249:An Dương [vi], 9410301:giả kim [vi], 10507429:thiên ba [vi], 10605426:thái
+dương quyển [vi]
+```
+
+### `zh-l` — 12,564 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "說文"
+- `2`: str×12, present in 12/30, e.g. "moon"
+- `3`: str×2, present in 2/30, e.g. "elder brother"
+- `t`: str×1, present in 1/30, e.g. "super-"
+- `tr`: str×6, present in 6/30, e.g. "a"
+
+Examples (line_no: word [lang_code]):
+
+```
+32925:十 [zh], 57578:哘 [zh], 62777:夙 [zh], 69368:庸 [zh], 69368:庸 [zh], 74354:拾 [ko], 79134:替 [zh], 79456:朿
+[zh], 96598:盟 [zh], 99388:禪 [zh], 125417:遣 [zh], 436390:Liz [za], 448220:阿山 [zh], 850736:zang [wuh],
+2517407:BB機 [zh], 3698679:㚒 [zh], 5127141:Wusun [en], 6329387:Taywan [tl], 6814144:Yeoh [en], 6848507:之無 [zh],
+6880212:Songco [tl], 7906484:囡仔穿大人衫——大軀 [zh], 7920967:黃雨 [zh], 8023716:Loz [za], 8280314:Boao [en],
+8328192:光子學 [zh], 9090592:和尚划船——無法度 [zh], 10139652:tập trung quan liêu [vi], 10196221:tokong [ms],
+10810203:鈔能力 [zh]
+```
+
+### `blend` — 12,273 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "en"
+- `2`: str×30, present in 30/30, e.g. "Gerry"
+- `3`: str×30, present in 30/30, e.g. "salamander"
+- `4`: str×1, present in 1/30, e.g. "-ol"
+- `alt1`: str×1, present in 1/30, e.g. "acet(amido)"
+- `alt2`: str×2, present in 2/30, e.g. "ars(onic)"
+- `nocap`: str×1, present in 1/30, e.g. "1"
+- `t1`: str×3, present in 3/30, e.g. "tool"
+- `t2`: str×4, present in 4/30, e.g. "sophisticated"
+- `tr1`: str×1, present in 1/30, e.g. "Heijō-kyō"
+- `tr2`: str×1, present in 1/30, e.g. "Chōan"
+
+Examples (line_no: word [lang_code]):
+
+```
+287374:gerrymander [en], 785136:humidex [en], 814175:planeteer [en], 1554719:Rosanne [en],
+2003507:grasscycling [en], 3633720:passionista [en], 3904897:surfel [en], 3928624:acetarsol [en],
+4100525:sitcomedian [en], 4857280:ishay [tl], 4894178:chork [en], 6231569:typembryo [en], 7060963:outroduction
+[en], 7197972:soundome [en], 7302965:brotox [en], 7699331:acang [id], 7975920:平安京 [ja], 8395078:mangorita
+[en], 8404181:jadul [id], 8617278:Africoonia [en], 9169337:ilaru [erk], 9747622:Minglish [en],
+10157884:thrillogy [en], 10227590:jomok [id], 10339494:triclops [en], 10421233:climatastrophe [en],
+10575752:Hernandarias [es], 10628953:mayochup [en], 10755899:swoodles [en], 10800457:loctal [en]
+```
+
+### `calque` — 12,071 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "pt"
+- `2`: str×30, present in 30/30, e.g. "en"
+- `3`: str×30, present in 30/30, e.g. "feminazi"
+- `4`: str×1, present in 1/30, e.g. ""
+- `5`: str×1, present in 1/30, e.g. "pancake"
+- `lit`: str×2, present in 2/30, e.g. "rock oil"
+- `nocap`: str×11, present in 11/30, e.g. "1"
+- `notext`: str×2, present in 2/30, e.g. "1"
+- `tr`: str×1, present in 1/30, e.g. "ẩm thuỷ tư nguyên"
+
+Examples (line_no: word [lang_code]):
+
+```
+343614:feminazi [pt], 839383:rock oil [en], 848970:pannukakku [fi], 2337302:entinen Jugoslavian tasavalta
+Makedonia [fi], 2389221:Ísiltír [ga], 2765118:coralroot [en], 3612461:intiaanipokeri [fi], 3852305:ܢܫܪܐ [syc],
+4140914:aranyér [hu], 6937100:cuperos [ro], 6942324:uống nước nhớ nguồn [vi], 6973117:United Mexican States
+[en], 7042859:самоход [ru], 7051858:شىنجاڭ ئۇيغۇر ئاپتونوم رايونى [ug], 7128114:Republic of Northern Macedonia
+[en], 7768371:artimas [lt], 7791050:性別酷兒 [zh], 7793683:vliegschaamte [nl], 8138953:չկա չարիք առանց բարիք [hy],
+8269510:turtle ship [en], 9400455:föra bakom ljuset [sv], 9754195:三篋 [zh], 9816684:Strastnoi Päätetsä [izh],
+9994415:yellow-green brushfinch [en], 10038285:z-as [nl], 10079592:hiclys pumdant [cy], 10129856:Petite-
+Bretagne [fr], 10179034:εκλογικός [el], 10594682:Mongolische Volksrepublik [de], 10810958:ܡܛܘܟܣܬܐ [aii]
+```
+
+### `unk` — 11,867 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "en"
+- `nocap`: str×3, present in 3/30, e.g. "1"
+- `notext`: str×1, present in 1/30, e.g. "1"
+- `title`: str×4, present in 4/30, e.g. "unknown"
+
+Examples (line_no: word [lang_code]):
+
+```
+238754:rag [en], 338175:ingle [en], 391955:патка [sh], 407356:mas [la], 473447:sor [kaw], 1918117:farlocco
+[it], 4141706:faludaz [gem-pro], 6082205:վհատ [xcl], 6232511:brīw [gmw-pro], 6678718:nông [vi],
+7710195:azorrego [gl], 8064104:κίξιος [grc], 8127773:मुद्ग [sa], 8132532:bagano [it], 8287127:tucca [la],
+8501272:Raam [nl], 8507853:Munsel [nl], 8557601:prașilă [ro], 8983746:tălaniță [ro], 9010933:dândăun [ro],
+9605656:bāṅ [kaw], 9831404:やまびく [xug], 10068174:ꦲꦁꦏꦼꦂ [jv], 10120159:wårə [syd-pro], 10144087:təmå [syd-pro],
+10290496:borbolină [ro], 10292402:sultoi [ro], 10699302:arkela [eu], 10800488:meeru [tpw], 10931222:ambalan
+[id]
+```
+
+### `pre` — 11,122 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "en"
+- `2`: str×30, present in 30/30, e.g. "non-"
+- `3`: str×29, present in 29/30, e.g. "existent"
+- `gloss1`: str×1, present in 1/30, e.g. "well"
+- `lang2`: str×1, present in 1/30, e.g. "inc-pro"
+- `t1`: str×2, present in 2/30, e.g. "on, at"
+- `t2`: str×2, present in 2/30, e.g. "grounded"
+
+Examples (line_no: word [lang_code]):
+
+```
+280657:nonexistent [en], 432529:bedight [en], 808066:asquint [en], 1234336:nonresident [en], 4396825:indirekte
+[da], 4670504:deaspirate [en], 7001702:ⲙⲉⲧⲣⲉϥⲉⲣϩⲱⲃ [cop], 7788041:unsubsiding [en], 7980025:εὐγενής [grc],
+8020791:presymptomatisch [nl], 8121990:supergroep [nl], 8286573:पर्युष्ट [sa], 8424629:telepost [en],
+8615225:unsmiled [en], 8615271:untoadying [en], 8700781:unalteration [en], 8974276:superuniverse [en],
+9253341:ultrarisky [en], 9284952:ojordad [sv], 9325133:aforegranted [en], 9698565:overroll [en],
+9851029:terpengaruh [id], 9915645:petunjuk [id], 9957274:electrofinish [en], 10001987:Nichtchrist [de],
+10169637:pronegotiation [en], 10219285:afrive [da], 10280271:disaffinity [en], 10429516:transpatriarchy [en],
+10689607:småregne [da]
+```
+
+### `internationalism` — 10,522 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "nl"
+
+Examples (line_no: word [lang_code]):
+
+```
+18690:habitat [nl], 713307:panteon [id], 839701:idiomi [fi], 841348:arsenaali [fi], 1110383:audienssi [fi],
+1148422:kandidaatti [fi], 1187625:estetiikka [fi], 1273295:generoida [fi], 1298892:proteesi [fi],
+1317074:bentseeni [fi], 1426617:mannitoli [fi], 1471773:retoriikka [fi], 1481215:molybdeniitti [fi],
+1574274:vegetarianismi [fi], 1578960:botaaninen [fi], 1583852:homonymia [fi], 1858664:tensio [fi],
+1885556:musikologia [fi], 2013568:atropiini [fi], 2462570:syklamaatti [fi], 4530652:berberiini [fi],
+6866866:šamanisti [fi], 7856884:viromi [fi], 8605035:akvaristi [fi], 8891108:demografis [id],
+9127225:perkolator [id], 9743067:koronaariangiografia [fi], 10330779:kervil [id], 10514881:mikrofosil [id],
+10759130:inflektif [id]
+```
+
+### `liushu` — 10,087 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "psc"
+- `adj`: str×27, present in 27/30, e.g. ""
+- `nocap`: str×29, present in 29/30, e.g. ""
+- `pron`: str×27, present in 27/30, e.g. ""
+
+Examples (line_no: word [lang_code]):
+
+```
+48140:㔀 [zh], 50348:佰 [zh], 50427:使 [zh], 55614:厄 [zh], 56669:吹 [zh], 58309:啤 [zh], 61071:垂 [zh], 61681:堖
+[zh], 63183:奠 [zh], 66332:導 [zh], 69189:庖 [zh], 71993:惰 [zh], 85360:沙 [zh], 93224:玩 [zh], 93694:琲 [zh],
+93995:璃 [zh], 96202:發 [zh], 97892:砝 [zh], 100509:竈 [zh], 101471:箴 [zh], 107301:脂 [zh], 113260:虛 [zh], 116116:衩
+[zh], 129526:鍛 [zh], 130033:鏟 [zh], 133611:陶 [zh], 135529:須 [zh], 136875:饈 [zh], 138749:騰 [zh], 10614826:𦓊
+[vi]
+```
+
+### `lang` — 9,905 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "zh"
+- `2`: str×30, present in 30/30, e.g. "又音"
+
+Examples (line_no: word [lang_code]):
+
+```
+2163:車 [ko], 80230:柚 [ja], 139411:髮 [ko], 142615:鸝 [zh], 259022:Kalashnikov [en], 341244:新聞 [ja], 786814:Gore-
+Tex [en], 1436450:מפה [he], 5104888:ក [km], 5133897:寡人 [zh], 5618047:ถถถ [th], 6062754:Sachertorte [de],
+6285927:福爾摩斯 [zh], 6341716:ပှၤ [ksw], 7200896:㍟ [zh], 7279105:穀饒 [zh], 7623111:涅而不緇 [zh], 7637238:落後就要挨打 [zh],
+7750881:Gaosyong [en], 7762756:ανευφήμηση [el], 7879402:Jovellar [tl], 8293874:ἀρά [grc],
+8367702:Kustantiniyah [ms], 8906328:Iwano-Frankowsk [pl], 9318460:Kuantien [en],
+9327549:llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogochensis [mul], 10033550:σπουδαστήριο [el],
+10089568:Νικαεύς [grc], 10645555:Fermat-Apollonius circle [en], 10742787:혜자 [ko]
+```
+
+### `etydate` — 9,790 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "1397"
+- `2`: str×4, present in 4/30, e.g. "1372"
+- `nocap`: str×2, present in 2/30, e.g. "1"
+
+Examples (line_no: word [lang_code]):
+
+```
+168029:nos [zlw-opl], 186930:ulica [zlw-opl], 273613:depopulate [en], 518802:sír [hu], 823309:pyykki [fi],
+907606:causate [en], 1143200:akvarel [cs], 1214961:novac [sh], 1300421:tvoj [sl], 2042571:terjeszt [hu],
+2765526:daungerous [enm], 3213680:Halmstad [sv], 4206345:niellera [sv], 5026405:krmača [sh], 5299492:bolig
+[da], 5805560:хаме [zle-ono], 6658559:klave [sv], 7660276:Afërditë [sq], 7838320:remugar [ca],
+7971572:hagyatkozik [hu], 8359733:寧可玉碎，不能瓦全 [zh], 8527951:aglutynacja [pl], 8768331:missionär [sv],
+9067508:aczkolwiekciem [pl], 9211709:svartlista [sv], 9213709:elektronskal [sv], 9657389:denatalizzazione
+[it], 9657399:farrotto [it], 10084541:aumleg [nn], 10753676:strapál [hu]
+```
+
+### `Han compound` — 9,174 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "匸"
+- `2`: str×30, present in 30/30, e.g. "若"
+- `3`: str×1, present in 1/30, e.g. "木"
+- `alt1`: str×8, present in 8/30, e.g. "扌"
+- `c1`: str×26, present in 26/30, e.g. "s"
+- `c2`: str×26, present in 26/30, e.g. "p"
+- `lang`: str×5, present in 5/30, e.g. "ja"
+- `ls`: str×29, present in 29/30, e.g. "psc"
+- `nocap`: str×1, present in 1/30, e.g. "y"
+- `t1`: str×18, present in 18/30, e.g. "to conceal"
+- `t2`: str×9, present in 9/30, e.g. ""
+- `t3`: str×1, present in 1/30, e.g. "tree"
+- `tr`: str×4, present in 4/30, e.g. "e"
+- `tr1`: str×2, present in 2/30, e.g. "y"
+- `tr2`: str×2, present in 2/30, e.g. "nữ"
+
+Examples (line_no: word [lang_code]):
+
+```
+55217:匿 [zh], 55581:卽 [zh], 63679:始 [zh], 70354:彷 [zh], 76006:摷 [zh], 77716:旭 [zh], 78289:晝 [zh], 79939:枠
+[ja], 80188:染 [zh], 83541:櫫 [zh], 87887:溝 [zh], 88918:潢 [zh], 88986:潰 [zh], 93642:琥 [zh], 95491:痔 [zh],
+97418:瞠 [zh], 100503:竇 [zh], 102532:精 [zh], 106936:肪 [zh], 108329:臽 [zh], 114620:蜷 [zh], 116968:褒 [zh],
+121929:跋 [zh], 126397:郤 [zh], 133786:隘 [zh], 4561040:㥋 [vi], 4609875:䭔 [zh], 10356398:𢌌 [vi], 10601886:𢖵 [vi],
+10750260:𢲢 [vi]
+```
+
+### `nv-prefix` — 8,890 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "si-3s-z"
+- `2`: str×10, present in 10/30, e.g. "a"
+
+Examples (line_no: word [lang_code]):
+
+```
+2449779:názbąs [nv], 3993754:nahałtin [nv], 4015882:yiyiighas [nv], 4140456:naʼídíłkid [nv], 4747185:diniltso
+[nv], 5028476:yiłchí [nv], 5052211:yighaał [nv], 5315097:neiłté [nv], 5628232:naasbá [nv], 6234184:yóbé [nv],
+6477986:yímáás [nv], 6482207:diltaał [nv], 6580912:yiyiiłchįh [nv], 6982782:algai [nv], 10132870:naalkid [nv],
+10401743:hayoołkááł [nv], 10417695:dahozdeeltas [nv], 10431703:adiileeh [nv], 10432012:neiłdon [nv],
+10446521:bináchʼííh [nv], 10450397:awééʼ hayiidzį́sí [nv], 10471965:haazʼá [nv], 10657895:yiltsʼił [nv],
+10746847:néidiiyeeh [nv], 10781528:dínéezmąʼii [nv], 10801850:shóhoníłtsxo [nv], 10815182:ańdílkos [nv],
+10823679:diideeł [nv], 10826304:nisihwiinideeł [nv], 10907538:chʼíiníłʼá [nv]
+```
+
+### `unc` — 8,717 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "en"
+- `2`: str×5, present in 5/30, e.g. "uncertain"
+- `nocap`: str×4, present in 4/30, e.g. "1"
+
+Examples (line_no: word [lang_code]):
+
+```
+157511:flag [en], 230055:gam [en], 366914:puta [pt], 370404:mota [es], 534592:ouate [fr], 1519244:arrembare
+[it], 1519930:baril [fro], 1546577:nyír [hu], 2131791:kupak [hu], 2631018:ducket [en], 3217002:dǫbъ [sla-pro],
+3987917:mozu [ast], 4077287:tôma [frp], 4852223:στερέω [grc], 5230426:वदति [sa], 5304280:nibaa [oj],
+5515385:Caxambu [pt], 5609315:stranj [rup], 6790355:लवण [sa], 6960688:skidoo [en], 7362128:κερκίς [grc],
+7873449:डिम्ब [sa], 8173963:appalugarsi [it], 8208105:لجين [ar], 8330205:Beesd [nl], 8551013:алатырь [ru],
+9268730:Panttila [fi], 9388354:गर्त [sa], 9752182:jick [en], 10668208:𐌐𐌖𐌔𐌕𐌄 [xum]
+```
+
+### `och-l` — 7,744 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "南"
+- `2`: str×16, present in 16/30, e.g. "snowflake"
+- `gloss`: str×2, present in 2/30, e.g. "south"
+- `id`: str×1, present in 1/30, e.g. "2"
+- `tr`: str×3, present in 3/30, e.g. "*ʔah"
+
+Examples (line_no: word [lang_code]):
+
+```
+44646:北 [zh], 53176:冰 [zh], 55953:反 [zh], 56205:右 [zh], 56398:向 [zh], 67094:岩 [zh], 69253:度 [zh], 70800:忐
+[zh], 71937:惡 [zh], 74629:挺 [zh], 85196:決 [zh], 94634:生 [zh], 96616:監 [zh], 99174:祭 [zh], 106565:聝 [zh],
+106844:肘 [zh], 119480:譽 [zh], 124540:辰 [zh], 132413:閖 [ja], 137242:si [sit-jap], 2291089:မ [my], 2500278:လား
+[my], 4523970:ဆင် [my], 5875321:หมอก [th], 5928029:ပေါ် [my], 6090611:เข็ม [th], 6661266:飛廉 [zh],
+7318484:kulong [tl], 10047278:စေ [my], 10296507:သင့် [my]
+```
+
+### `ltc-l` — 7,598 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "實"
+- `2`: str×7, present in 7/30, e.g. "roof tile"
+- `id`: str×8, present in 8/30, e.g. "2"
+
+Examples (line_no: word [lang_code]):
+
+```
+66082:實 [ko], 67569:崖 [ko], 70136:彊 [ko], 79392:朱 [ko], 85397:没 [ja], 92923:獨 [ko], 94378:瓦 [ryu], 95810:瘡
+[ko], 99665:秫 [ko], 108204:臣 [ja], 112538:薩 [zh], 123703:軒 [ko], 129254:錠 [ja], 139781:鬱 [ja], 253940:医学 [ja],
+446853:Shinto [id], 479166:xa [vi], 1372302:จริง [th], 1616933:สิบ [th], 1852848:부처 [ko], 1879629:使者 [ja],
+6486873:ꪼꪀ꪿ [blt], 6507230:แอ่น [th], 6507446:เล้า [th], 6507459:อ่าว [th], 6508383:𑜁𑜣 [aho], 7594014:ngux
+nyied co'ngux [za], 8530295:xân [mtq], 8879568:mu̱ng [tyz], 10918647:당두 [ko]
+```
+
+### `der+` — 7,301 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "hwc"
+- `2`: str×30, present in 30/30, e.g. "en"
+- `3`: str×29, present in 29/30, e.g. "twenty"
+- `4`: str×2, present in 2/30, e.g. ""
+- `5`: str×2, present in 2/30, e.g. "self"
+- `g`: str×1, present in 1/30, e.g. "m"
+- `lit`: str×1, present in 1/30, e.g. "white emperor"
+- `nocap`: str×8, present in 8/30, e.g. "1"
+- `nocat`: str×1, present in 1/30, e.g. "1"
+- `t`: str×4, present in 4/30, e.g. "zeta"
+- `tr`: str×3, present in 3/30, e.g. "šahrāzād"
+
+Examples (line_no: word [lang_code]):
+
+```
+14730:twenty [hwc], 372388:ey [non], 559601:kaal [jam], 572125:агрессив [tt], 615767:आनंद [hi], 1413234:chiro-
+[pl], 4065616:tujoh [poz-sml], 4643052:Шехерезада [mk], 4920967:camarabando [pt], 5410652:anarco- [pt],
+7867220:vərəm [tly], 8408390:Juozapas [lt], 8635838:অক্লিষ্ট [bn], 8744353:অগৌর [bn], 9050384:малюнок [rsk],
+9055442:𐰔 [otk], 9070327:Tatarzyn [pl], 9604800:falopa [es], 9745286:ഗുളം [ml], 10159937:करिता [mr],
+10214855:-ianer [nb], 10239737:muari [eo], 10370286:driggle [yol], 10425021:察罕汗 [zh], 10509745:Balkevičius
+[lt], 10542621:ꡫ [mul], 10576655:Sawatzki [de], 10599592:автодинамичен [bg], 10708350:Cochituate [en],
+10785045:сархад [yai]
+```
+
+### `wp` — 6,976 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×27, present in 27/30, e.g. "+ language (Mozambique)"
+
+Examples (line_no: word [lang_code]):
+
+```
+10631:Tonga [en], 40362:東京 [ja], 113094:蘭 [ja], 128586:銅 [ja], 134422:霜 [ja], 139298:pot [en], 235306:cape
+[en], 324173:C [en], 455239:whippet [en], 527258:comber [en], 569927:.th [mul], 796024:fjær [nb], 1252851:fufu
+[en], 1266391:cellulosa [it], 2027139:Huizhou [en], 2583067:lekte [nb], 3588495:篠原 [ja], 3588496:篠原 [ja],
+4364913:escarapela [es], 4496380:기생 [ko], 6550785:南浦 [ja], 6805540:エフェクター [ja], 6890539:टिकाव [mr], 6921998:閔行
+[zh], 7633801:مدرة [ar], 8250802:piké [sv], 8699764:いあい [ja], 9662813:باجة [ar], 9805558:3·1 운동 [ko],
+9984110:돌격대 [ko]
+```
+
+### `clipping` — 6,218 rows
+
+Args schema inferred from 30 random examples:
+
+- `1`: str×30, present in 30/30, e.g. "da"
+- `2`: str×29, present in 29/30, e.g. "hundredkroneseddel"
+- `3`: str×2, present in 2/30, e.g. ""
+- `4`: str×2, present in 2/30, e.g. "folding knife"
+- `nocap`: str×5, present in 5/30, e.g. "1"
+- `sort`: str×1, present in 1/30, e.g. "きゃっぷ"
+- `t`: str×3, present in 3/30, e.g. "hundred-kroner note"
+- `tr`: str×1, present in 1/30, e.g. "kyaputen"
+
+Examples (line_no: word [lang_code]):
+
+```
+6067:hund [da], 15191:ass [nb], 76088:撈 [zh], 143086:la [ms], 164273:berg [en], 305781:kan [ms], 402839:hikari
+[fi], 410359:Lisa [ceb], 519843:vax [en], 524777:loc [en], 546164:firs [da], 557110:musu [fi], 1755135:geo
+[li], 1887717:Rasta [en], 2096505:Simps [en], 2507874:linkkari [fi], 3306179:spritt [sv], 3630646:キャップ [ja],
+4254474:ceratopogonid [en], 4706244:Buller [en], 5078166:ciacho [pl], 5539894:achigan [fr], 7102205:Schland
+[de], 7688382:Murtuz [az], 8425029:1ミリ [ja], 8564869:amiska [fi], 8644885:plugari [fi], 8789763:درون [fa],
+8964140:Guță [ro], 10442665:oppo taco [en]
+```

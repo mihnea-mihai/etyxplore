@@ -60,14 +60,17 @@ comments, visible in psql `\d+`).
   - one row for every distinct template name; parent of FK
     `etymology_templates_name_fk` on `etymology_templates(name)`
   - child index `etymology_templates_name_idx` supports FK checks and status/name joins
-  - **RARE has first precedence**: rank names by `row_count DESC, name`; ranks after
-    the established top 25 (bottom ~10% by cumulative row coverage) are `RARE` and
-    receive no later semantic checks (1,088 names)
-  - within the top 25: lateral `cog`/`doublet` = `IRRELEVANT` (2);
+  - **RARE has first precedence**: the tail names that together cover ≤1% of all
+    template rows (bottom 1% by cumulative row coverage; ties kept together via a
+    RANGE window in `template_types.py`) are `RARE` and receive no later semantic
+    checks (960 names, 64,329 rows = 0.99%)
+  - remaining names: lateral `cog`/`doublet` family = `IRRELEVANT` (6);
     `yesno`/`glossary`/`etymid`/`m-g`/`lit` = `METADATA` (5);
-    the other 18 directional/component templates = `RELEVANT`
-  - lateral variants outside the top 25 therefore remain `RARE`, not `IRRELEVANT`
-  - live verified counts: 18 RELEVANT, 2 IRRELEVANT, 5 METADATA, 1,088 RARE = 1,113
+    everything else = `RELEVANT` (142) — but only the 18 known families generate
+    edges (`build_edges.py extract_refs` returns no refs for unknown names)
+  - lateral variants outside the old top 25 (e.g. `ncog`, `noncog`) now classify
+    as `IRRELEVANT` instead of staying `RARE`
+  - live verified counts: 142 RELEVANT, 6 IRRELEVANT, 5 METADATA, 960 RARE = 1,113
 - **edges**: `id` BIGSERIAL PK | `source_line_no` INTEGER FK → entries(line_no) | `target_line_no` INTEGER FK → entries(line_no) | `template_name` TEXT FK → etymology_template_types(name) | `relation` TEXT | `role` TEXT | `match_type` TEXT | `raw_args` JSONB | `raw_target_lang` TEXT | `raw_target_word` TEXT | `created_at` TIMESTAMP
   - **Direction: source = ascendant (referenced etymon/component), target = descendant**
     (the entry carrying the template). Reversed from raw data because graph traversal
@@ -160,12 +163,14 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   to GROUP BY counts for all 1,113 names (EXCEPT both directions = 0)
 - template-type registry covers 1,113/1,113 distinct names; orphan template rows = 0;
   FK and status CHECK constraints are validated; status counts match the rule above
-- `entries.status`: 2,671,368 RELEVANT / 8,450,163 IRRELEVANT; independent
-  `EXISTS` comparison found 0 mismatches and 0 invalid/NULL statuses
-- `languages.status`: 2,734 RELEVANT / 2,428 IRRELEVANT (Dec 26 migration, 0
-  mismatches vs distinct relevant lang_codes); UI verified via Flask test_client —
-  `/api/languages` offers only RELEVANT codes, IRRELEVANT languages unfindable by
-  code or name, `loi` chips skip them; word lookup and `/entry` regressions pass
+- `entries.status`: 2,909,138 RELEVANT / 8,212,393 IRRELEVANT (bottom-1% RARE
+  migration via `migrate_template_types.py`, +237,770 newly RELEVANT); full
+  LEFT JOIN comparison found 0 mismatches and 0 invalid/NULL statuses
+- `languages.status`: 2,755 RELEVANT / 2,407 IRRELEVANT (+21 from the same
+  migration, 0 mismatches vs distinct relevant lang_codes); UI re-verified via
+  Flask test_client after the migration — `/`, `/api/languages`, `/api/words`
+  all 200; `pond` (line 153, RELEVANT via `clipping` alone) now offered by word
+  search and its `/entry` page shows the `clipping` template
 - Filtered 4-field lookup used the partial index at 0.099 ms in one `EXPLAIN ANALYZE`
   run; the same lookup without the status predicate used a parallel sequential scan
   at 460 ms (illustrative single run, not a benchmark)
@@ -211,7 +216,9 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   examples each, with the examples: **`template_analysis.md`** (committed).
 - **Template resolver guide: `template_lookup.md`** — maps the top-25 template args to target
   `(lang_code, word)` candidates, including component/base/affix roles, packed `ety`/`etymon`
-  references, POS/etymology disambiguation, and unresolved-reference reporting. Reconstructions
+  references, POS/etymology disambiguation, and unresolved-reference reporting; **section 9**
+  specs the 26 newly-RELEVANT templates (top 25 + `clipping`) with verified arg→target
+  mappings for future `build_edges.py` support. Reconstructions
   are valid targets: try raw and one-leading-`*`-removed forms; do not strip `-pro` or trailing
   root hyphens. Section 7 records observed, opt-in diacritic-fold candidates for `ang`, `ar`,
   `be`, `bg`, `cv`, `goh`, `gmh`, `he`, `la`, `lt`, `odt`, `ru`, `sh`, `syc`, `uk`, and `yo`;
