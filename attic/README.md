@@ -71,3 +71,23 @@ and `static/TEST_CASES.md`). Read in order:
   cântar {}, carte {pangermanist(ro)}, life {})
 - `q_biotic.sql` — scratch SQL queries (entry/edge/closure lookups)
 - `TODO` — was empty
+
+### Biomass→bios link investigation, Dec 26
+
+Root-cause + fix validation for the English biomass ↛ Greek βίος link
+(three causes: wrong-POS prefix resolution, Greek breve+tonos vs tonos
+Unicode mismatch, affix-hub filter). Edge fixes shipped in `build_edges.py`
+(commit `bcd5baf`); render-time solved by the sânge session's live up-BFS
+(commit `be2bc15`). Full write-up in `.vibe/OVERVIEW.md`.
+
+- `validate_fixes.py` — validated the prefix/suffix role-POS filter + dash
+  variants (`bio`→`bio-`, `able`→`-able`) and the Greek tonos-preserving
+  fold (`βῐ́ος`→`βίος`) against the live DB, mimicking pass-1 pair
+  collection → bulk-load → `EntryLookup.resolve()` for specific refs
+- `validate_relabel.py` — synthetic check of the step-5b
+  `_relabel_render_ancestors` helper (biomass-shaped graph); SUPERSEDED —
+  that helper was removed in `be2bc15` (up-BFS labels the chain directly)
+- `test_biomass_graph.py` — end-to-end check on the rebuilt DB + `be2bc15`:
+  `fetch_graph` + `prepare_render` for biomass, confirming
+  `*gʷeyh₃- → βίος → βιο- → bio- → biomass` renders (blue ancestors, chain
+  edges survive). Run: `PYTHONIOENCODING=utf-8 python attic/test_biomass_graph.py`
