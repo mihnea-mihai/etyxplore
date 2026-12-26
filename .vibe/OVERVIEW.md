@@ -345,6 +345,15 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   per-language descendant counts. Measured (rendered nodes incl. path nodes):
   mother/en+fr = 466, mother/en+fr+de+la = 552, quickly/fr = 189,
   quickly/en = 1058 (refused at 1000), quickly/en+fr = 1072 (refused).
+- **Transitive reduction** (user decision, Dec 26): `graph.transitive_reduction()`
+  omits shortcut edges — A->C is not rendered when A->B->C exists. Reachability
+  between all node pairs is preserved. DAGs take a fast bitset path (reverse
+  topo, children tried biggest-reach first); cyclic graphs go through SCC
+  condensation + per-candidate BFS re-check that never traverses the edge
+  itself (mutual pairs keep both edges). Applied in the /graph route before
+  build_dot; caption notes "shortcut edges omitted". Measured: mother/fr
+  101->81 edges, mother/en+fr 538->476, mother/en+fr+de+la 636->564,
+  quickly/fr 252->202 — all in ms, reachability verified equal before/after.
 - **PDF**: `dot -Tpdf` over stdin/stdout pipes, 120 s timeout; binary via
   `ETYGRAPH_DOT` env → PATH → common paths (here:
   `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).

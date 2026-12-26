@@ -209,6 +209,80 @@ class TestDbIntegration(unittest.TestCase):
         self.assertEqual(len(nodes), 1)
         self.assertEqual(edges, [])
 
+    def test_reduction_preserves_reachability(self):
+        import time
+        for line_no, langs in [(17921, ["fr"]), (17921, ["en", "fr"]),
+                               (17921, ["en", "fr", "de", "la"]), (88619, ["fr"])]:
+            nodes, edges, stats = graph.fetch_graph(self.conn, line_no, langs)
+            ids = [n["line_no"] for n in nodes]
+            t0 = time.time()
+            kept = graph.transitive_reduction(ids, edges)
+            dt = time.time() - t0
+            self.assertEqual(reach_pairs(ids, edges), reach_pairs(ids, kept),
+                             f"reachability changed for line {line_no} langs {langs}")
+            self.assertLessEqual(len(kept), len(edges))
+            self.assertLess(dt, 10, "reduction too slow")
+            print(f"\n  reduction line={line_no} langs={langs}: "
+                  f"{len(edges)} -> {len(kept)} edges "
+                  f"({len(edges) - len(kept)} dropped) in {dt * 1000:.0f} ms, "
+                  f"nodes={len(ids)}")
+
+
+def reach_pairs(node_ids, edges):
+    """All (source, target) pairs with target reachable from source."""
+    adj = {}
+    for s, t in edges:
+        adj.setdefault(s, []).append(t)
+    pairs = set()
+    for s in node_ids:
+        seen = {s}
+        stack = [s]
+        while stack:
+            u = stack.pop()
+            for v in adj.get(u, ()):
+                if v not in seen:
+                    seen.add(v)
+                    stack.append(v)
+        pairs.update((s, v) for v in seen if v != s)
+    return pairs
+
+
+class TestTransitiveReduction(unittest.TestCase):
+    def test_user_example(self):
+        # A > B, B > C, A > C  ->  A > C is not rendered
+        kept = graph.transitive_reduction([1, 2, 3], [(1, 2), (2, 3), (1, 3)])
+        self.assertEqual(set(kept), {(1, 2), (2, 3)})
+
+    def test_diamond(self):
+        kept = graph.transitive_reduction(
+            [1, 2, 3, 4], [(1, 2), (1, 3), (2, 4), (3, 4), (1, 4)])
+        self.assertEqual(set(kept), {(1, 2), (1, 3), (2, 4), (3, 4)})
+
+    def test_plain_chain_untouched(self):
+        kept = graph.transitive_reduction([1, 2, 3], [(1, 2), (2, 3)])
+        self.assertEqual(set(kept), {(1, 2), (2, 3)})
+
+    def test_mutual_pair_kept(self):
+        kept = graph.transitive_reduction([1, 2], [(1, 2), (2, 1)])
+        self.assertEqual(set(kept), {(1, 2), (2, 1)})
+
+    def test_cycle_with_redundant_edge(self):
+        # 1<->2 mutual, 2->3, 1->3: 1->3 redundant via 2->3
+        kept = graph.transitive_reduction(
+            [1, 2, 3], [(1, 2), (2, 1), (2, 3), (1, 3)])
+        self.assertEqual(set(kept), {(1, 2), (2, 1), (2, 3)})
+
+    def test_cycle_edge_not_over_removed(self):
+        # 1->2->3->1 cycle plus 1->3: only 1->3 is redundant
+        kept = graph.transitive_reduction(
+            [1, 2, 3], [(1, 2), (2, 3), (3, 1), (1, 3)])
+        self.assertEqual(set(kept), {(1, 2), (2, 3), (3, 1)})
+
+    def test_empty_and_single_edge(self):
+        self.assertEqual(graph.transitive_reduction([1], []), [])
+        self.assertEqual(graph.transitive_reduction([1, 2], [(1, 2)]), [(1, 2)])
+        self.assertEqual(graph.transitive_reduction([], []), [])
+
 
 class TestRoutes(unittest.TestCase):
     """Flask test_client tests for the /graph permalink and /entry integration."""

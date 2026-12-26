@@ -9,6 +9,10 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
 - Refuse (GraphTooLarge) when the rendered graph would exceed the node cap
   (default 1000, env GRAPH_NODE_CAP; raised from 500 on Dec 26 after measuring
   that productive PIE roots overflow 500 even single-language).
+- Transitive reduction (user decision, Dec 26): an edge u->v is not rendered
+  when v is still reachable from u through other drawn edges (A->B, B->C,
+  A->C renders without A->C). Reachability between all node pairs is
+  preserved; see transitive_reduction().
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
 
@@ -26,6 +30,7 @@ from, otherwise the PDF would show edges the closure does not know about.
 import os
 import shutil
 import subprocess
+from collections import deque
 
 from psycopg.rows import dict_row
 
@@ -222,7 +227,8 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         f'target languages: {", ".join(lang_codes)}\n'
         "gold = queried word · blue = ancestors · green = descendants in "
         "target languages · grey = intermediate steps · "
-        "dashed border = reconstructed form"
+        "dashed border = reconstructed form · shortcut edges omitted "
+        "(transitive reduction)"
     )
     lines = [
         "digraph etymology {",
@@ -288,3 +294,201 @@ def render_pdf(dot_src, timeout=DOT_TIMEOUT):
         msg = proc.stderr.decode("utf-8", "replace").strip()
         raise GraphvizError(msg or f"dot exited with code {proc.returncode}")
     return proc.stdout
+
+
+def transitive_reduction(node_ids, edges):
+    """Drop transitively redundant edges from the drawn graph.
+
+    An edge u->v is omitted when v is still reachable from u through other
+    drawn edges (user's example, Dec 26: A->B, B->C, A->C renders without
+    A->C). Reachability between every node pair is preserved. DAGs take a
+    fast bitset path; graphs with cycles go through SCC condensation plus a
+    per-candidate sound re-check (cycles keep their edges unless a genuine
+    alternate path exists). Returns kept edges as (source, target) id pairs.
+    """
+    nodes = list(dict.fromkeys(node_ids))
+    index = {nid: i for i, nid in enumerate(nodes)}
+    n = len(nodes)
+    children = [set() for _ in range(n)]
+    for s, t in edges:
+        if s == t or s not in index or t not in index:
+            continue
+        children[index[s]].add(index[t])
+    if not any(children):
+        return []
+    children = [sorted(c) for c in children]
+
+    # Kahn: a topological order exists iff the graph is a DAG.
+    indeg = [0] * n
+    for u in range(n):
+        for v in children[u]:
+            indeg[v] += 1
+    queue = deque(u for u in range(n) if indeg[u] == 0)
+    topo = []
+    work = list(indeg)
+    while queue:
+        u = queue.popleft()
+        topo.append(u)
+        for v in children[u]:
+            work[v] -= 1
+            if work[v] == 0:
+                queue.append(v)
+    if len(topo) == n:
+        return _reduce_dag(nodes, children, topo)
+    return _reduce_cyclic(nodes, children)
+
+
+def _reduce_dag(nodes, children, topo):
+    """Bitset transitive reduction for a DAG, in reverse topological order.
+
+    reach[v] is final when u is processed (children come earlier in reverse
+    topo). Children are tried biggest-reach first so shortcuts get dropped.
+    """
+    n = len(nodes)
+    reach = [0] * n
+    kept = []
+    for u in reversed(topo):
+        covered = 0
+        r = 0
+        for v in sorted(children[u], key=lambda v: -reach[v].bit_count()):
+            bit = 1 << v
+            if covered & bit:
+                continue  # v reachable from u via an already-kept child
+            kept.append((nodes[u], nodes[v]))
+            covered |= bit | reach[v]
+            r |= bit | reach[v]
+        reach[u] = r
+    return kept
+
+
+def _reduce_cyclic(nodes, children):
+    """Sound reduction for graphs with cycles.
+
+    SCC condensation provides reach bitsets for a sharp candidate filter
+    (u->v can only be redundant if another child of u reaches v); each
+    candidate is then re-checked with a BFS on the current graph that never
+    traverses the edge itself, so reachability is never broken.
+    """
+    n = len(nodes)
+    comp, comps = _tarjan_scc(children)
+    ncomp = len(comps)
+    cadj = [set() for _ in range(ncomp)]
+    for u in range(n):
+        for v in children[u]:
+            if comp[u] != comp[v]:
+                cadj[comp[u]].add(comp[v])
+    cadj = [sorted(c) for c in cadj]
+    cindeg = [0] * ncomp
+    for c in range(ncomp):
+        for d in cadj[c]:
+            cindeg[d] += 1
+    queue = deque(c for c in range(ncomp) if cindeg[c] == 0)
+    ctopo = []
+    cwork = list(cindeg)
+    while queue:
+        c = queue.popleft()
+        ctopo.append(c)
+        for d in cadj[c]:
+            cwork[d] -= 1
+            if cwork[d] == 0:
+                queue.append(d)
+    comp_reach = [0] * ncomp  # node bitsets reachable from each component
+    for c in reversed(ctopo):
+        r = 0
+        for m in comps[c]:
+            r |= 1 << m
+        for d in cadj[c]:
+            r |= comp_reach[d]
+        comp_reach[c] = r
+    reach = [comp_reach[comp[u]] & ~(1 << u) for u in range(n)]
+
+    candidates = []
+    for u in range(n):
+        ch = children[u]
+        if len(ch) < 2:
+            continue
+        for v in ch:
+            if any(w != v and (reach[w] >> v) & 1 for w in ch):
+                candidates.append((u, v))
+
+    cur = [set(c) for c in children]
+    for u, v in candidates:
+        if v not in cur[u]:
+            continue
+        if _reachable_avoiding(cur, u, v):
+            cur[u].discard(v)
+    return [(nodes[u], nodes[v]) for u in range(n) for v in sorted(cur[u])]
+
+
+def _reachable_avoiding(cur, u, v):
+    """BFS from u to v in cur, never traversing the direct edge u->v.
+
+    u starts visited, so the edge is never re-taken via a cycle back to u.
+    """
+    visited = 1 << u
+    frontier = [u]
+    while frontier:
+        nxt = []
+        for x in frontier:
+            for y in cur[x]:
+                if x == u and y == v:
+                    continue
+                if (visited >> y) & 1:
+                    continue
+                if y == v:
+                    return True
+                visited |= 1 << y
+                nxt.append(y)
+        frontier = nxt
+    return False
+
+
+def _tarjan_scc(children):
+    """Iterative Tarjan SCC. Returns (comp, comps): comp[u] = component id,
+    comps = list of member index lists."""
+    n = len(children)
+    idx = [-1] * n
+    low = [0] * n
+    on_stk = [False] * n
+    stk = []
+    comp = [-1] * n
+    comps = []
+    counter = 0
+    for start in range(n):
+        if idx[start] != -1:
+            continue
+        idx[start] = low[start] = counter
+        counter += 1
+        stk.append(start)
+        on_stk[start] = True
+        call = [(start, iter(children[start]))]
+        while call:
+            u, it = call[-1]
+            descended = False
+            for v in it:
+                if idx[v] == -1:
+                    idx[v] = low[v] = counter
+                    counter += 1
+                    stk.append(v)
+                    on_stk[v] = True
+                    call.append((v, iter(children[v])))
+                    descended = True
+                    break
+                if on_stk[v] and idx[v] < low[u]:
+                    low[u] = idx[v]
+            if descended:
+                continue
+            call.pop()
+            if call and low[u] < low[call[-1][0]]:
+                low[call[-1][0]] = low[u]
+            if low[u] == idx[u]:
+                members = []
+                while True:
+                    w = stk.pop()
+                    on_stk[w] = False
+                    comp[w] = len(comps)
+                    members.append(w)
+                    if w == u:
+                        break
+                comps.append(members)
+    return comp, comps

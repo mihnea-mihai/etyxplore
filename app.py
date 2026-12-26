@@ -409,6 +409,8 @@ def graph_view():
                                message=f"Database error: {e}"), 500
 
     trigger = next(n for n in nodes if n["role"] == "trigger")
+    # Transitive reduction: omit shortcut edges (A->C when A->B->C exists).
+    edges = etymgraph.transitive_reduction([n["line_no"] for n in nodes], edges)
     dot_src = etymgraph.build_dot(nodes, edges, trigger, lang_codes, stats)
     try:
         pdf = etymgraph.render_pdf(dot_src)
