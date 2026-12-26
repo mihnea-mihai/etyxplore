@@ -28,6 +28,11 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   no longer dangles as a final node in the viață/ro graph.
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
+- Clickable nodes (user decision, Dec 26): every node carries a DOT URL
+  attribute pointing at its real Wiktionary page
+  (https://en.wiktionary.org/wiki/<word>#<Language>; reconstructions under
+  Reconstruction:<Language>/<word>), which graphviz embeds as a link
+  annotation in the PDF — see wiktionary_url().
 - Word infobox nodes (user decision, Dec 26): HTML-like labels, three rows —
   language · pos (normal size), word lemma (large, bold; etymology number
   appended as a <SUP> superscript when present), gloss (small, italic).
@@ -54,6 +59,7 @@ import os
 import shutil
 import subprocess
 from collections import deque
+from urllib.parse import quote
 
 from psycopg.rows import dict_row
 from pypdf import PdfReader, PdfWriter
@@ -253,6 +259,50 @@ def _is_reconstruction(node):
     word = node["word"] or ""
     lang = node["lang_code"] or ""
     return word.startswith("*") or lang.endswith("-pro")
+
+
+WIKTIONARY_BASE = "https://en.wiktionary.org/wiki/"
+
+
+def _wiki_segment(s):
+    """One MediaWiki path/anchor segment: spaces -> underscores (MediaWiki
+    convention, verified against live section ids like 'Old_Irish'), then
+    percent-encode everything else non-trivial."""
+    return quote(str(s).replace(" ", "_"), safe="")
+
+
+def wiktionary_url(node):
+    """Real Wiktionary page URL for a graph node — emitted as the node's
+    DOT URL attribute so the rendered PDF carries clickable link annotations
+    (user decision, Dec 26): https://en.wiktionary.org/wiki/mass#English.
+
+    Reconstructions (*-prefixed words / "-pro" proto-languages, same test as
+    _is_reconstruction) live in the Reconstruction: namespace —
+    Reconstruction:Proto-Germanic/dagaz — whose pages carry the same
+    language-name <h2> anchor (verified live). The anchor is the language
+    NAME (lang_name), spaces -> underscores; deeper anchors (POS /
+    Etymology N) are not constructed: MediaWiki de-duplicates repeated
+    section ids with global sequence suffixes (Noun, Noun_2, ...), so only
+    the language-level anchor is reliable.
+
+    Returns "" when no reliable page can be built: no word, or a
+    reconstruction without a language name (the Reconstruction: path needs
+    it) — better no link than a wrong link."""
+    word = (node.get("word") or "").strip()
+    if not word:
+        return ""
+    lang_name = (node.get("lang_name") or "").strip()
+    if _is_reconstruction(node):
+        if not lang_name:
+            return ""
+        title = "Reconstruction:{}/{}".format(
+            _wiki_segment(lang_name), _wiki_segment(word.lstrip("*")))
+    else:
+        title = _wiki_segment(word)
+    url = WIKTIONARY_BASE + title
+    if lang_name:
+        url += "#" + _wiki_segment(lang_name)
+    return url
 
 
 GLOSS_MAX_CHARS = 120  # hard truncation limit for the infobox gloss (incl. ellipsis)
@@ -750,7 +800,8 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         "target languages · grey = intermediate steps · "
         "dashed border = reconstructed form · shortcut edges omitted · "
         "same-lang derivation links trimmed · redundant derivative "
-        "detours trimmed · non-target leaves trimmed"
+        "detours trimmed · non-target leaves trimmed · "
+        "click a node to open its Wiktionary page"
     )
     lines = [
         "digraph etymology {",
@@ -778,6 +829,11 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
     ]
     for n in sorted(nodes, key=lambda n: n["line_no"]):
         attrs = [f"label=<{_node_label(n)}>"]
+        # clickable node -> real Wiktionary page (user decision, Dec 26);
+        # graphviz embeds the URL as a link annotation in the PDF
+        url = wiktionary_url(n)
+        if url:
+            attrs.append(f'URL="{_esc(url)}"')
         style = "filled,rounded" + (",dashed" if _is_reconstruction(n) else "")
         attrs.append(f'style="{style}"')
         for k, v in ROLE_STYLE[n["role"]].items():

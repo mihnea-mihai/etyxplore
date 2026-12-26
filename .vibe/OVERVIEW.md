@@ -9,7 +9,10 @@ PDFs via Graphviz.
 A user enters a word + language and lists their known languages. The app shows
 an etymology graph: all ancestors of the word (any language, any depth), plus
 descendants of those ancestors in the user's known languages. Output is a
-Graphviz PDF download.
+Graphviz PDF download. Every node is clickable in the PDF — it links to the
+real Wiktionary page (`https://en.wiktionary.org/wiki/<word>#<Language>`;
+reconstructions under `Reconstruction:<Language>/<word>`), via the node URL
+attribute emitted by `graph.wiktionary_url()` in `build_dot`.
 
 ## Current status
 

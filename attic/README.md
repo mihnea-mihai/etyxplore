@@ -35,4 +35,7 @@ estimate.
   χαρτ/χάρτ entries (ro hârtie investigation)
 - `test_kharti.py` — tested whether ro hârtie's gkm:χαρτί ref could resolve
   (it cannot: the only χαρτί entry is el, not in gkm's parent chain)
+- `verify_node_links.py` — end-to-end check that a live-DB graph PDF carries
+  clickable Wiktionary link annotations resolving HTTP 200 (run:
+  `python attic/verify_node_links.py mass en`)
 - `TODO` — was empty

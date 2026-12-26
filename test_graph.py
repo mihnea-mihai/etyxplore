@@ -204,6 +204,70 @@ class TestNodeLabel(unittest.TestCase):
         self.assertIn("<B>mother</B>", label)
 
 
+class TestWiktionaryUrl(unittest.TestCase):
+    """Node URL attribute -> real Wiktionary page (user decision, Dec 26):
+    https://en.wiktionary.org/wiki/<word>#<Language>; reconstructions under
+    Reconstruction:<Language>/<word>. Anchors verified live: language <h2>
+    ids use underscores for spaces ('Old_Irish'); reconstruction pages carry
+    the same language-name <h2>."""
+
+    def node(self, **kw):
+        base = {"line_no": 3, "word": "mother", "lang_code": "en",
+                "lang_name": "English", "pos": "noun",
+                "etymology_number": None, "role": "trigger", "gloss": ""}
+        base.update(kw)
+        return base
+
+    def test_basic_matches_user_example(self):
+        self.assertEqual(
+            graph.wiktionary_url(self.node(word="mass")),
+            "https://en.wiktionary.org/wiki/mass#English")
+
+    def test_spaces_become_underscores(self):
+        self.assertEqual(
+            graph.wiktionary_url(self.node(word="ice cream",
+                                           lang_name="Old Irish")),
+            "https://en.wiktionary.org/wiki/ice_cream#Old_Irish")
+
+    def test_non_ascii_percent_encoded(self):
+        self.assertEqual(
+            graph.wiktionary_url(self.node(word="viață", lang_code="ro",
+                                           lang_name="Romanian")),
+            "https://en.wiktionary.org/wiki/via%C8%9B%C4%83#Romanian")
+
+    def test_reconstruction_with_asterisk(self):
+        self.assertEqual(
+            graph.wiktionary_url(self.node(
+                word="*méh₂tēr", lang_code="ine-pro",
+                lang_name="Proto-Indo-European")),
+            "https://en.wiktionary.org/wiki/Reconstruction:"
+            "Proto-Indo-European/m%C3%A9h%E2%82%82t%C4%93r"
+            "#Proto-Indo-European")
+
+    def test_reconstruction_pro_lang_without_asterisk(self):
+        self.assertEqual(
+            graph.wiktionary_url(self.node(
+                word="dagaz", lang_code="gem-pro",
+                lang_name="Proto-Germanic")),
+            "https://en.wiktionary.org/wiki/Reconstruction:"
+            "Proto-Germanic/dagaz#Proto-Germanic")
+
+    def test_no_word_no_url(self):
+        self.assertEqual(graph.wiktionary_url(self.node(word=None)), "")
+
+    def test_reconstruction_without_lang_name_no_url(self):
+        # the Reconstruction: path needs the language name — better no
+        # link than a wrong link
+        self.assertEqual(
+            graph.wiktionary_url(self.node(word="*x", lang_code="ine-pro",
+                                           lang_name=None)), "")
+
+    def test_plain_word_without_lang_name_links_page_only(self):
+        self.assertEqual(
+            graph.wiktionary_url(self.node(lang_name=None)),
+            "https://en.wiktionary.org/wiki/mother")
+
+
 class TestDotPdf(unittest.TestCase):
     def test_dot_contains_styles(self):
         nodes, edges, trigger = synthetic_graph()
@@ -221,6 +285,14 @@ class TestDotPdf(unittest.TestCase):
         self.assertIn("<B>mother<SUP>1</SUP></B>", dot)     # lemma + etym sup
         self.assertIn("English · noun", dot)                # row 1: lang · pos
         self.assertNotIn("English (en)", dot)               # no lang code
+        # clickable nodes -> real Wiktionary pages (user decision, Dec 26)
+        self.assertIn('URL="https://en.wiktionary.org/wiki/mother#English"',
+                      dot)
+        self.assertIn('URL="https://en.wiktionary.org/wiki/m%C4%81ter#Latin"',
+                      dot)
+        self.assertIn('URL="https://en.wiktionary.org/wiki/Reconstruction:'
+                      'Proto-Indo-European/m%C3%A9h%E2%82%82t%C4%93r'
+                      '#Proto-Indo-European"', dot)
 
     def test_render_pdf(self):
         nodes, edges, trigger = synthetic_graph()
@@ -228,6 +300,25 @@ class TestDotPdf(unittest.TestCase):
         pdf = graph.render_pdf(dot)
         self.assertTrue(pdf.startswith(b"%PDF"), "dot did not produce a PDF")
         self.assertGreater(len(pdf), 1000)
+
+    def test_pdf_carries_clickable_link_annotations(self):
+        """The whole point of the URL attribute: the rendered PDF must
+        contain /URI link annotations (one per node with a page)."""
+        import io
+        from pypdf import PdfReader
+        nodes, edges, trigger = synthetic_graph()
+        dot = graph.build_dot(nodes, edges, trigger, ["en", "fr"], {"nodes": 4})
+        reader = PdfReader(io.BytesIO(graph.render_pdf(dot)))
+        uris = set()
+        for page in reader.pages:
+            for annot in page.get("/Annots", []):
+                obj = annot.get_object()
+                action = obj.get("/A")
+                if action and action.get("/URI"):
+                    uris.add(str(action["/URI"]))
+        self.assertIn("https://en.wiktionary.org/wiki/mother#English", uris)
+        self.assertIn("https://en.wiktionary.org/wiki/m%C4%81ter#Latin", uris)
+        self.assertEqual(len(uris), 4)  # one per synthetic node
 
     def test_find_dot(self):
         self.assertTrue(graph.find_dot().lower().endswith("dot.exe")
@@ -291,6 +382,19 @@ class TestSetPdfTitle(unittest.TestCase):
         r0, r1 = self.read_pdf(orig), self.read_pdf(titled)
         self.assertEqual(len(r0.pages), len(r1.pages))
         self.assertEqual(r0.pages[0].mediabox, r1.pages[0].mediabox)
+
+    def test_link_annotations_survive_title_injection(self):
+        """app.py serves set_pdf_title(render_pdf(build_dot(...))) — the
+        pypdf re-serialization must not drop the node link annotations."""
+        titled = graph.set_pdf_title(self.render(), "mother (en) [fr, de]")
+        uris = set()
+        for page in self.read_pdf(titled).pages:
+            for annot in page.get("/Annots", []):
+                action = annot.get_object().get("/A")
+                if action and action.get("/URI"):
+                    uris.add(str(action["/URI"]))
+        self.assertIn("https://en.wiktionary.org/wiki/mother#English", uris)
+        self.assertEqual(len(uris), 4)
 
 
 class TestEdgeLabels(unittest.TestCase):
