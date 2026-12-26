@@ -7,7 +7,8 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   connect those descendants to the ancestors with real documented edges
   (rendered greyed out, per user decision).
 - Refuse (GraphTooLarge) when the rendered graph would exceed the node cap
-  (default 500, env GRAPH_NODE_CAP).
+  (default 1000, env GRAPH_NODE_CAP; raised from 500 on Dec 26 after measuring
+  that productive PIE roots overflow 500 even single-language).
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
 
@@ -34,7 +35,7 @@ AFFIX_ROLES = ("suffix", "prefix", "infix", "circumfix", "interfix")
 AFFIX_ROLE_RE = r"^\+(suf|pre|suffix|prefix|infix|affix|af|circumfix|interfix)$"
 # --- end copy ---
 
-GRAPH_NODE_CAP = int(os.environ.get("GRAPH_NODE_CAP", "500"))
+GRAPH_NODE_CAP = int(os.environ.get("GRAPH_NODE_CAP", "1000"))
 DOT_TIMEOUT = int(os.environ.get("GRAPHVIZ_TIMEOUT", "120"))
 
 ROLE_STYLE = {

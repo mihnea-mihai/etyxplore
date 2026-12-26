@@ -160,15 +160,31 @@ class TestDbIntegration(unittest.TestCase):
         self.assertTrue(pdf.startswith(b"%PDF"))
 
     def test_cap_refusal_boundary(self):
-        # mother with en+fr+de+la is just over the default 500 cap
+        # explicit cap=500: mother with en+fr+de+la has a 501-node base
         line_no = self.find_entry("mother", "en")
         with self.assertRaises(graph.GraphTooLarge) as ctx:
-            graph.fetch_graph(self.conn, line_no, ["en", "fr", "de", "la"])
+            graph.fetch_graph(self.conn, line_no, ["en", "fr", "de", "la"], cap=500)
         e = ctx.exception
-        self.assertGreater(e.node_count, e.cap)
+        self.assertEqual(e.node_count, 501)
+        self.assertEqual(e.cap, 500)
         self.assertIn("en", e.stats["lang_counts"])
-        print(f"\n  cap refusal OK: mother (en,fr,de,la) -> {e.node_count} nodes "
-              f"(cap {e.cap}), lang_counts={e.stats['lang_counts']}")
+        # ...but the same graph passes at the default cap (1000): 552 nodes
+        nodes, edges, stats = self.check_graph(line_no, ["en", "fr", "de", "la"])
+        self.assertEqual(stats["nodes"], 552)
+        print(f"\n  cap boundary OK: 501 > cap 500 refused; 552 <= default "
+              f"{graph.GRAPH_NODE_CAP} renders")
+
+    def test_default_cap_refusal(self):
+        # quickly (line 88619): PIE *gʷeyh₃- hub -> over the default cap
+        line_no = self.find_entry("quickly", "en")
+        self.assertIsNotNone(line_no)
+        with self.assertRaises(graph.GraphTooLarge) as ctx:
+            graph.fetch_graph(self.conn, line_no, ["en", "fr"])
+        self.assertEqual(ctx.exception.node_count, 1072)
+        self.assertGreater(ctx.exception.node_count, ctx.exception.cap)
+        # single non-English target language stays under the cap
+        nodes, edges, stats = self.check_graph(line_no, ["fr"])
+        self.assertEqual(stats["nodes"], 189)
 
     def test_cap_refusal_tiny_cap(self):
         line_no = self.find_entry("mother", "en")
@@ -215,10 +231,12 @@ class TestRoutes(unittest.TestCase):
         self.assertIn("etyxplore-mother.pdf", r.headers.get("Content-Disposition", ""))
 
     def test_graph_too_large(self):
-        r = self.client.get("/graph?line=17921&langs=en,fr,de,la")
+        # quickly (line 88619) with en+fr -> 1072 nodes > default cap 1000
+        r = self.client.get("/graph?line=88619&langs=en,fr")
         self.assertEqual(r.status_code, 413)
         self.assertIn(b"Graph too large", r.data)
-        self.assertIn(b"501", r.data)
+        self.assertIn(b"1072", r.data)
+        self.assertIn(b"1000", r.data)
 
     def test_graph_word_lookup(self):
         # natural-key lookup: PDF when unique, disambiguation page otherwise
@@ -241,15 +259,16 @@ class TestRoutes(unittest.TestCase):
 
     def test_graph_cookie_fallback(self):
         client = self.app_module.app.test_client()
-        # cookie with 4 languages -> 501-node graph -> 413 proves the cookie
-        # was read (the entry-language fallback alone would be a 200 PDF)
-        client.set_cookie("loi", "en,fr,de,la")
-        r = client.get("/graph?line=17921")
-        self.assertEqual(r.status_code, 413)
-        # URL param wins over the cookie
-        r = client.get("/graph?line=17921&langs=fr")
+        # quickly (line 88619): cookie loi=fr -> 189-node PDF; the entry-language
+        # fallback (en) would be 1058 nodes -> 413, so 200 proves the cookie
+        # was read
+        client.set_cookie("loi", "fr")
+        r = client.get("/graph?line=88619")
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.mimetype, "application/pdf")
+        # URL param wins over the cookie: en,fr -> 1072 nodes -> 413
+        r = client.get("/graph?line=88619&langs=en,fr")
+        self.assertEqual(r.status_code, 413)
 
     def test_entry_page_has_graph_permalink(self):
         client = self.app_module.app.test_client()

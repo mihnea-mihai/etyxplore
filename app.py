@@ -16,7 +16,7 @@ Pages:
                   Nodes: trigger (highlighted) + ALL ancestors + descendants of
                   those ancestors in the target languages + greyed intermediate
                   path nodes (real edges only). Refuses with a 413 page when the
-                  graph would exceed GRAPH_NODE_CAP nodes (default 500).
+                  graph would exceed GRAPH_NODE_CAP nodes (default 1000).
   /api/words      HTMX fragment: word suggestions (RELEVANT only, global), ordered
                   by edge count DESC (words with more graph links first). Input of
                   at least MIN_WORD_PREFIX chars → prefix matches; fewer chars →
