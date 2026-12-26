@@ -15,6 +15,15 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   preserved; see transitive_reduction().
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
+- Word infobox nodes (user decision, Dec 26): HTML-like labels, three rows —
+  language · pos (normal size), word lemma (large, bold; etymology number
+  appended as a <SUP> superscript when present), gloss (small, italic).
+  The gloss is the first gloss of each of the first three senses,
+  concatenated and numbered "1. ...; 2. ..." when several, bare when
+  single (_concat_glosses), then hard-truncated to 120 chars via ellipsis
+  and force-wrapped every 30 chars (_gloss_lines). Canvas background is
+  dark grey (#2b2b2b) and arrows very light grey (#d3d3d3); the caption
+  font is light so it stays readable on the dark canvas.
 
 Path nodes are computed as: ancestors of the target-language descendants
 INTERSECT descendants of the trigger's ancestors. Every node on some
@@ -70,7 +79,9 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
 
     Returns (nodes, edges, stats):
       nodes — list of dicts: line_no, word, lang_code, lang_name, pos,
-              etymology_number, role ("trigger"|"ancestor"|"descendant"|"path")
+              etymology_number, gloss (first glosses of the first 3 senses,
+              concatenated/numbered via _concat_glosses, "" when none),
+              role ("trigger"|"ancestor"|"descendant"|"path")
       edges — list of (source_line_no, target_line_no), ancestor -> descendant
       stats — dict: ancestors, descendants, path_nodes, nodes, lang_counts
     Raises GraphTooLarge when the node cap would be exceeded.
@@ -141,16 +152,20 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
         cur.close()
         raise GraphTooLarge(len(node_ids), cap, stats)
 
-    # 4. Node details.
+    # 4. Node details. The senses JSONB comes along and the gloss string is
+    #    built in Python (_concat_glosses): measured negligible at query
+    #    time (~2-5 ms per graph on 552 nodes, Dec 26), so no extra column.
     cur.execute(
         """SELECT e.line_no, e.word, e.lang_code, e.pos, e.etymology_number,
-                  l.name AS lang_name
+                  l.name AS lang_name,
+                  e.json->'senses' AS senses
            FROM entries e LEFT JOIN languages l ON l.code = e.lang_code
            WHERE e.line_no = ANY(%s)""",
         (list(node_ids),),
     )
     nodes = []
     for r in cur.fetchall():
+        r["gloss"] = _concat_glosses(r.pop("senses"))
         if r["line_no"] == trigger_line_no:
             role = "trigger"
         elif r["line_no"] in ancestors:
@@ -204,19 +219,115 @@ def _is_reconstruction(node):
     return word.startswith("*") or lang.endswith("-pro")
 
 
+GLOSS_MAX_CHARS = 120  # hard truncation limit for the infobox gloss (incl. ellipsis)
+GLOSS_WRAP_CHARS = 30  # forced wrap: newline after each this-many characters
+
+
+def _esc_html(s):
+    """Escape a string for Graphviz HTML-like label text."""
+    return (
+        str(s)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+    )
+
+
+def _concat_glosses(senses):
+    """Build the infobox gloss string from an entry's trimmed senses JSON
+    (user decision, Dec 26): the first gloss of each of the first three
+    senses, numbered "1. ...; 2. ...; 3. ..." when there are several and
+    bare when there is only one. Senses without glosses are skipped.
+    Truncation and wrapping happen later in _gloss_lines."""
+    glosses = []
+    if isinstance(senses, list):
+        for sense in senses[:3]:
+            if not isinstance(sense, dict):
+                continue
+            g = sense.get("glosses")
+            if isinstance(g, list) and g:
+                first = str(g[0]).strip()
+                if first:
+                    glosses.append(first)
+    if not glosses:
+        return ""
+    if len(glosses) == 1:
+        return glosses[0]
+    return "; ".join(f"{i + 1}. {g}" for i, g in enumerate(glosses))
+
+
+def _gloss_lines(gloss):
+    """Prepare the infobox gloss (user decision, Dec 26): collapse whitespace,
+    hard-truncate to GLOSS_MAX_CHARS characters via ellipsis, then force a
+    newline after each GLOSS_WRAP_CHARS characters. Returns the list of
+    lines ([] when there is no gloss)."""
+    if not gloss:
+        return []
+    text = " ".join(str(gloss).split())
+    if not text:
+        return []
+    if len(text) > GLOSS_MAX_CHARS:
+        text = text[: GLOSS_MAX_CHARS - 3].rstrip() + "..."
+    return [
+        text[i : i + GLOSS_WRAP_CHARS]
+        for i in range(0, len(text), GLOSS_WRAP_CHARS)
+    ]
+
+
 def _node_label(node):
-    parts = [node["word"] or f'(line {node["line_no"]})']
+    """HTML-like label implementing the word infobox (user decision, Dec 26):
+
+    row 1: language (code) · pos  — normal size
+    row 2: word lemma             — large, bold, with the etymology number
+                                     as a <SUP> superscript when present
+    row 3: gloss                  — small, italic (concatenated by
+                                     _concat_glosses, truncated/wrapped by
+                                     _gloss_lines)
+
+    The label renders inside the usual shaped/filled node box, so role
+    colors, the rounded style and the dashed reconstruction border are
+    unchanged. The path role's grey fontcolor is applied via <FONT COLOR>
+    because node-level fontcolor does not style HTML-like labels.
+    """
+    fontcolor = ROLE_STYLE[node["role"]].get("fontcolor")
+
+    def font(size, inner):
+        color = f' COLOR="{fontcolor}"' if fontcolor else ""
+        return f'<FONT POINT-SIZE="{size}"{color}>{inner}</FONT>'
+
+    rows = []
+    # row 1: language · pos (normal size)
     if node["lang_name"] and node["lang_code"]:
-        parts.append(f'{node["lang_name"]} ({node["lang_code"]})')
+        lang = f'{node["lang_name"]} ({node["lang_code"]})'
     else:
-        parts.append(node["lang_name"] or node["lang_code"] or "")
-    meta = [m for m in (
-        node["pos"],
-        f'etym {node["etymology_number"]}' if node["etymology_number"] else None,
-    ) if m]
-    if meta:
-        parts.append(" · ".join(meta))
-    return _esc("\n".join(p for p in parts if p))
+        lang = node["lang_name"] or node["lang_code"] or ""
+    row1 = " · ".join(p for p in (lang, node["pos"]) if p)
+    if row1:
+        rows.append(
+            f'<TR><TD ALIGN="CENTER">{font(11, _esc_html(row1))}</TD></TR>'
+        )
+    # row 2: word lemma (large, bold) + etymology number as a superscript
+    # directly appended when present (user decision, Dec 26)
+    word = node["word"] or f'(line {node["line_no"]})'
+    lemma = _esc_html(word)
+    if node["etymology_number"]:
+        lemma += f'<SUP>{_esc_html(node["etymology_number"])}</SUP>'
+    rows.append(
+        f'<TR><TD ALIGN="CENTER">{font(16, "<B>" + lemma + "</B>")}</TD></TR>'
+    )
+    # row 3: gloss (small, italic)
+    lines = _gloss_lines(node.get("gloss"))
+    if lines:
+        gloss = "<BR/>".join(_esc_html(l) for l in lines)
+        rows.append(
+            f'<TR><TD ALIGN="CENTER" BALIGN="CENTER">'
+            f'{font(9, "<I>" + gloss + "</I>")}</TD></TR>'
+        )
+    return (
+        '<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="2">'
+        + "".join(rows)
+        + "</TABLE>"
+    )
 
 
 def prepare_render(nodes, edges, trigger_line_no):
@@ -317,20 +428,20 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
     lines = [
         "digraph etymology {",
         "    rankdir=TB;",
-        '    bgcolor="white";',
+        '    bgcolor="#2b2b2b";',
         '    pad="0.3";',
         '    nodesep="0.22";',
         '    ranksep="0.45";',
         '    node [shape=box, style="filled,rounded", fontname="Helvetica", '
         'fontsize=11, margin="0.14,0.09"];',
-        '    edge [color="#7f7f7f", arrowsize=0.6];',
+        '    edge [color="#d3d3d3", arrowsize=0.6];',
         "    labelloc=\"b\";",
         "    fontsize=10;",
-        '    fontcolor="#595959";',
+        '    fontcolor="#bfbfbf";',
         f'    label="{_esc(caption)}";',
     ]
     for n in sorted(nodes, key=lambda n: n["line_no"]):
-        attrs = [f'label="{_node_label(n)}"']
+        attrs = [f"label=<{_node_label(n)}>"]
         style = "filled,rounded" + (",dashed" if _is_reconstruction(n) else "")
         attrs.append(f'style="{style}"')
         for k, v in ROLE_STYLE[n["role"]].items():

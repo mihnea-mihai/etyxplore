@@ -15,13 +15,18 @@ def synthetic_graph():
     nodes = [
         {"line_no": 1, "word": "*méh₂tēr", "lang_code": "ine-pro",
          "lang_name": "Proto-Indo-European", "pos": "noun",
-         "etymology_number": None, "role": "ancestor"},
+         "etymology_number": None, "role": "ancestor", "gloss": "mother"},
         {"line_no": 2, "word": "māter", "lang_code": "la", "lang_name": "Latin",
-         "pos": "noun", "etymology_number": None, "role": "path"},
+         "pos": "noun", "etymology_number": None, "role": "path",
+         "gloss": "1. mother; 2. a woman in relation to her child or children, "
+                  "and figuratively anything that nurtures, protects or gives "
+                  "rise to something else entirely"},
         {"line_no": 3, "word": "mother", "lang_code": "en", "lang_name": "English",
-         "pos": "noun", "etymology_number": "1", "role": "trigger"},
+         "pos": "noun", "etymology_number": "1", "role": "trigger",
+         "gloss": 'A "female" parent & <caregiver> — one who gives birth.'},
         {"line_no": 4, "word": "mère", "lang_code": "fr", "lang_name": "French",
-         "pos": "noun", "etymology_number": None, "role": "descendant"},
+         "pos": "noun", "etymology_number": None, "role": "descendant",
+         "gloss": None},
     ]
     edges = [(1, 2), (2, 3), (2, 4)]
     return nodes, edges, nodes[2]
@@ -42,6 +47,162 @@ class TestEsc(unittest.TestCase):
         self.assertEqual(graph._esc("a\\nb"), "a\\\\nb")
 
 
+class TestConcatGlosses(unittest.TestCase):
+    """Infobox gloss string: first gloss of each of the first 3 senses,
+    numbered "1. ...; 2. ..." when several, bare when single (user
+    decision, Dec 26)."""
+
+    def test_no_senses(self):
+        for s in (None, [], "nonsense", {}):
+            self.assertEqual(graph._concat_glosses(s), "")
+
+    def test_senses_without_glosses(self):
+        self.assertEqual(graph._concat_glosses([{"glosses": []}, {}]), "")
+        self.assertEqual(graph._concat_glosses([{"glosses": ["  "]}]), "")
+
+    def test_single_gloss_bare(self):
+        senses = [{"glosses": ["female parent"]}]
+        self.assertEqual(graph._concat_glosses(senses), "female parent")
+
+    def test_first_gloss_per_sense_numbered(self):
+        senses = [{"glosses": ["a", "a-alt"]}, {"glosses": ["b"]},
+                  {"glosses": ["c"]}]
+        # only the first gloss of each sense; numbered when several
+        self.assertEqual(graph._concat_glosses(senses), "1. a; 2. b; 3. c")
+
+    def test_two_senses_numbered(self):
+        senses = [{"glosses": ["a"]}, {"glosses": ["b"]}]
+        self.assertEqual(graph._concat_glosses(senses), "1. a; 2. b")
+
+    def test_senses_without_glosses_skipped(self):
+        senses = [{"glosses": []}, {"glosses": ["b"]}, {"glosses": ["c"]}]
+        self.assertEqual(graph._concat_glosses(senses), "1. b; 2. c")
+
+    def test_only_first_three_senses(self):
+        senses = [{"glosses": [str(i)]} for i in range(1, 6)]
+        self.assertEqual(graph._concat_glosses(senses), "1. 1; 2. 2; 3. 3")
+
+    def test_non_dict_senses_skipped(self):
+        senses = ["junk", {"glosses": ["a"]}, None]
+        self.assertEqual(graph._concat_glosses(senses), "a")
+
+    def test_gloss_whitespace_stripped(self):
+        senses = [{"glosses": ["  padded  "]}]
+        self.assertEqual(graph._concat_glosses(senses), "padded")
+
+
+class TestGlossLines(unittest.TestCase):
+    """Infobox gloss prep: whitespace collapse, hard truncate at 120 via
+    ellipsis, forced wrap every 30 chars (user decision, Dec 26)."""
+
+    def test_no_gloss(self):
+        for g in (None, "", "   ", "\n\t "):
+            self.assertEqual(graph._gloss_lines(g), [])
+
+    def test_short_gloss_single_line(self):
+        self.assertEqual(graph._gloss_lines("female parent"), ["female parent"])
+
+    def test_whitespace_collapsed(self):
+        self.assertEqual(graph._gloss_lines("a\n b\t c"), ["a b c"])
+
+    def test_hard_wrap_every_30(self):
+        text = "x" * 65
+        lines = graph._gloss_lines(text)
+        self.assertEqual([len(l) for l in lines], [30, 30, 5])
+        self.assertEqual("".join(lines), text)
+
+    def test_hard_truncate_at_120_with_ellipsis(self):
+        lines = graph._gloss_lines("y" * 200)
+        joined = "".join(lines)
+        self.assertEqual(len(joined), 120)
+        self.assertEqual(joined, "y" * 117 + "...")
+        self.assertTrue(all(len(l) <= 30 for l in lines))
+        self.assertEqual(len(lines), 4)
+
+    def test_exactly_120_not_truncated(self):
+        text = "z" * 120
+        joined = "".join(graph._gloss_lines(text))
+        self.assertEqual(joined, text)
+        self.assertNotIn("...", joined)
+
+    def test_truncation_rstrips_before_ellipsis(self):
+        # char 117 is a space -> no trailing space before the ellipsis
+        text = "a" * 116 + " " + "b" * 50
+        joined = "".join(graph._gloss_lines(text))
+        self.assertEqual(joined, "a" * 116 + "...")
+
+
+class TestNodeLabel(unittest.TestCase):
+    """HTML-like infobox label: row 1 language · pos (normal), row 2 lemma
+    (large bold), row 3 gloss (small italic)."""
+
+    def node(self, **kw):
+        base = {"line_no": 3, "word": "mother", "lang_code": "en",
+                "lang_name": "English", "pos": "noun",
+                "etymology_number": "1", "role": "trigger",
+                "gloss": "female parent"}
+        base.update(kw)
+        return base
+
+    def test_three_rows_order_and_sizes(self):
+        label = graph._node_label(self.node())
+        self.assertTrue(label.startswith("<TABLE"))
+        self.assertTrue(label.endswith("</TABLE>"))
+        i_lang = label.index("English (en) · noun")
+        i_word = label.index("<B>mother<SUP>1</SUP></B>")
+        i_gloss = label.index("<I>female parent</I>")
+        self.assertLess(i_lang, i_word)
+        self.assertLess(i_word, i_gloss)
+        self.assertIn('POINT-SIZE="11"', label)  # language row: normal
+        self.assertIn('POINT-SIZE="16"', label)  # lemma row: large
+        self.assertIn('POINT-SIZE="9"', label)   # gloss row: small
+
+    def test_etym_number_superscript_on_lemma(self):
+        label = graph._node_label(self.node(etymology_number="2"))
+        # directly appended at the end of the lemma, inside the bold run
+        self.assertIn("<B>mother<SUP>2</SUP></B>", label)
+
+    def test_no_etym_number_no_superscript(self):
+        for etym in (None, ""):
+            label = graph._node_label(self.node(etymology_number=etym))
+            self.assertIn("<B>mother</B>", label)
+            self.assertNotIn("<SUP>", label)
+
+    def test_etym_number_escaped(self):
+        label = graph._node_label(self.node(etymology_number="1&2"))
+        self.assertIn("<SUP>1&amp;2</SUP>", label)
+
+    def test_path_role_greyed_via_font_color(self):
+        self.assertIn('COLOR="#8c8c8c"',
+                      graph._node_label(self.node(role="path")))
+        self.assertNotIn("COLOR=", graph._node_label(self.node(role="trigger")))
+
+    def test_no_gloss_no_third_row(self):
+        self.assertNotIn("<I>", graph._node_label(self.node(gloss=None)))
+
+    def test_html_escaped(self):
+        label = graph._node_label(
+            self.node(word="a&b <c>", gloss='x <y> & "z"'))
+        self.assertIn("a&amp;b &lt;c&gt;", label)
+        self.assertIn("x &lt;y&gt; &amp;", label)
+        self.assertNotIn("<c>", label)
+
+    def test_gloss_wrapped_with_br(self):
+        label = graph._node_label(self.node(gloss="w" * 61))
+        self.assertEqual(label.count("<BR/>"), 2)  # 61 chars -> 30+30+1
+        self.assertIn("<I>" + "w" * 30 + "<BR/>", label)
+
+    def test_missing_word_falls_back_to_line_no(self):
+        self.assertIn("(line 3)", graph._node_label(self.node(word=None)))
+
+    def test_missing_lang_and_pos_omits_first_row(self):
+        label = graph._node_label(
+            self.node(pos=None, lang_name=None, lang_code=None,
+                      etymology_number=None))
+        self.assertNotIn('POINT-SIZE="11"', label)
+        self.assertIn("<B>mother</B>", label)
+
+
 class TestDotPdf(unittest.TestCase):
     def test_dot_contains_styles(self):
         nodes, edges, trigger = synthetic_graph()
@@ -51,6 +212,11 @@ class TestDotPdf(unittest.TestCase):
         self.assertIn('fontcolor="#8c8c8c"', dot)           # greyed path node
         self.assertIn("n1 -> n2;", dot)
         self.assertIn("target languages: en, fr", dot)
+        self.assertIn('bgcolor="#2b2b2b"', dot)             # dark grey canvas
+        self.assertIn('edge [color="#d3d3d3"', dot)         # very light arrows
+        self.assertIn("label=<<TABLE", dot)                 # HTML infobox labels
+        self.assertIn("<B>mother<SUP>1</SUP></B>", dot)     # lemma + etym sup
+        self.assertIn("English (en) · noun", dot)           # row 1: lang · pos
 
     def test_render_pdf(self):
         nodes, edges, trigger = synthetic_graph()

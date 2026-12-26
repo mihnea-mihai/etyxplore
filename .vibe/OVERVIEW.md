@@ -332,7 +332,26 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
 - **DOT styling** (`graph.build_dot`): gold = trigger (highlighted), blue =
   ancestors, green = target-language descendants, grey = path nodes, dashed
   border = reconstruction (`*`-word or `-pro` lang code). Caption + legend at
-  bottom, rankdir=TB, labels = word / lang name (code) / pos · etym.
+  bottom, rankdir=TB. Canvas dark grey `#2b2b2b`, arrows very light grey
+  `#d3d3d3`, caption font `#bfbfbf` so it stays readable (user decision, Dec 26).
+- **Word infobox labels** (user decisions, Dec 26): nodes use Graphviz HTML-like
+  labels (`label=<<TABLE>…</TABLE>>` inside the usual filled/rounded box, so
+  role colors and dashed reconstruction borders are unchanged), three rows:
+  (1) `Lang (code) · pos` normal 11pt, (2) word lemma 16pt bold with the
+  etymology number appended as a `<SUP>` superscript when present, (3) gloss
+  9pt italic. Gloss = first gloss of each of the first 3 senses, `"; "`-joined
+  and numbered `1. …; 2. …; 3. …` when several, bare when single
+  (`_concat_glosses`, built in Python in `fetch_graph` from `e.json->'senses'`);
+  then whitespace-collapsed, hard-truncated to 120 chars via `...` ellipsis,
+  force-wrapped every 30 chars (`_gloss_lines`, constants
+  `GLOSS_MAX_CHARS`/`GLOSS_WRAP_CHARS`). Measured query-time cost of fetching
+  the senses JSONB + concatenating: ~2-5 ms on a 552-node graph (min 2.6 ms
+  without vs 4.9 ms with), 0.5 ms Python for 552 nodes → negligible at the
+  1000-node cap, so NO extra `gloss` column was added (user's condition); a
+  column migration remains an option if other consumers need it. Path-role
+  greying is applied via `<FONT COLOR="#8c8c8c">` because node-level fontcolor
+  does not style HTML-like labels. Verified visually via PNG render: mother/fr
+  80 nodes, fully connected, numbered glosses + etym superscripts rendering.
 - **Edges**: direct edges within the node set from the same affix-filtered graph
   the closure was built from — filter constants copied from `build_closure.py`
   (keep in sync; it is not importable, runs main() at module level). Note:
@@ -368,8 +387,11 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).
 - **Entry page** shows a self-contained graph permalink built from the loi cookie
   (falls back to the entry's own language).
-- **Tests**: `test_graph.py`, 21 tests — run `PYTHONIOENCODING=utf-8 python
-  test_graph.py`. Covers escaping, DOT styles, PDF magic, DB integration
+- **Tests**: `test_graph.py`, 56 tests — run `PYTHONIOENCODING=utf-8 python
+  test_graph.py`. Covers escaping, gloss concatenation/numbering
+  (`TestConcatGlosses`), gloss truncation/wrapping
+  (`TestGlossLines`), infobox HTML label structure incl. etym superscript
+  (`TestNodeLabel`), DOT styles, PDF magic, DB integration
   (connectivity BFS over drawn edges, role invariants, cap boundaries at
   501/552/1072 nodes), Flask test_client routes (PDF direct, 413, 400 invalid
   langs, 404 missing line, decisive cookie-fallback via cap boundary, URL param
