@@ -1,0 +1,272 @@
+"""Tests for graph.py (DOT/PDF generation + closure queries).
+
+Run:  PYTHONIOENCODING=utf-8 python test_graph.py
+DB integration tests need the local etygraph PostgreSQL DB with the
+precomputed closure table (build_closure.py). They are skipped when the
+DB is unreachable.
+"""
+
+import unittest
+
+import graph
+
+
+def synthetic_graph():
+    nodes = [
+        {"line_no": 1, "word": "*méh₂tēr", "lang_code": "ine-pro",
+         "lang_name": "Proto-Indo-European", "pos": "noun",
+         "etymology_number": None, "role": "ancestor"},
+        {"line_no": 2, "word": "māter", "lang_code": "la", "lang_name": "Latin",
+         "pos": "noun", "etymology_number": None, "role": "path"},
+        {"line_no": 3, "word": "mother", "lang_code": "en", "lang_name": "English",
+         "pos": "noun", "etymology_number": "1", "role": "trigger"},
+        {"line_no": 4, "word": "mère", "lang_code": "fr", "lang_name": "French",
+         "pos": "noun", "etymology_number": None, "role": "descendant"},
+    ]
+    edges = [(1, 2), (2, 3), (2, 4)]
+    return nodes, edges, nodes[2]
+
+
+class TestEsc(unittest.TestCase):
+    def test_backslash_doubled(self):
+        self.assertEqual(graph._esc("a\\b"), "a\\\\b")
+
+    def test_quote_escaped(self):
+        self.assertEqual(graph._esc('a"b'), 'a\\"b')
+
+    def test_newline_becomes_literal(self):
+        self.assertEqual(graph._esc("a\nb"), "a\\nb")
+
+    def test_backslash_n_stays_literal(self):
+        # a literal backslash + n must not collapse into a newline escape
+        self.assertEqual(graph._esc("a\\nb"), "a\\\\nb")
+
+
+class TestDotPdf(unittest.TestCase):
+    def test_dot_contains_styles(self):
+        nodes, edges, trigger = synthetic_graph()
+        dot = graph.build_dot(nodes, edges, trigger, ["en", "fr"], {"nodes": 4})
+        self.assertIn('fillcolor="#ffd966"', dot)          # trigger highlight
+        self.assertIn('style="filled,rounded,dashed"', dot)  # reconstruction
+        self.assertIn('fontcolor="#8c8c8c"', dot)           # greyed path node
+        self.assertIn("n1 -> n2;", dot)
+        self.assertIn("target languages: en, fr", dot)
+
+    def test_render_pdf(self):
+        nodes, edges, trigger = synthetic_graph()
+        dot = graph.build_dot(nodes, edges, trigger, ["en", "fr"], {"nodes": 4})
+        pdf = graph.render_pdf(dot)
+        self.assertTrue(pdf.startswith(b"%PDF"), "dot did not produce a PDF")
+        self.assertGreater(len(pdf), 1000)
+
+    def test_find_dot(self):
+        self.assertTrue(graph.find_dot().lower().endswith("dot.exe")
+                        or graph.find_dot().endswith("dot"))
+
+
+def db_conn():
+    import psycopg
+    return psycopg.connect("dbname=etygraph user=postgres")
+
+
+def reachable(nodes, edges, start):
+    """Undirected BFS from start over the drawn edges."""
+    adj = {}
+    for s, t in edges:
+        adj.setdefault(s, set()).add(t)
+        adj.setdefault(t, set()).add(s)
+    seen = {start}
+    frontier = [start]
+    while frontier:
+        nxt = []
+        for u in frontier:
+            for v in adj.get(u, ()):
+                if v not in seen:
+                    seen.add(v)
+                    nxt.append(v)
+        frontier = nxt
+    return seen
+
+
+class TestDbIntegration(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.conn = db_conn()
+            with cls.conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM closure LIMIT 1")
+        except Exception as e:
+            raise unittest.SkipTest(f"etygraph DB/closure unavailable: {e}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.conn.close()
+
+    def find_entry(self, word, lang):
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """SELECT line_no FROM entries
+                   WHERE word = %s AND lang_code = %s AND status = 'RELEVANT'
+                   ORDER BY line_no LIMIT 1""",
+                (word, lang),
+            )
+            r = cur.fetchone()
+        return r[0] if r else None
+
+    def check_graph(self, line_no, langs, cap=graph.GRAPH_NODE_CAP):
+        nodes, edges, stats = graph.fetch_graph(self.conn, line_no, langs, cap=cap)
+        ids = {n["line_no"] for n in nodes}
+        self.assertIn(line_no, ids)
+        # every edge endpoint is a node
+        for s, t in edges:
+            self.assertIn(s, ids)
+            self.assertIn(t, ids)
+            self.assertNotEqual(s, t)
+        # the drawn graph is connected (path nodes do their job)
+        seen = reachable(nodes, edges, line_no)
+        self.assertEqual(seen, ids,
+                         f"disconnected nodes: {ids - seen}")
+        # role invariants
+        for n in nodes:
+            if n["role"] == "trigger":
+                self.assertEqual(n["line_no"], line_no)
+            elif n["role"] == "descendant":
+                self.assertIn(n["lang_code"], langs)
+        # trigger appears exactly once
+        self.assertEqual(sum(1 for n in nodes if n["role"] == "trigger"), 1)
+        self.assertEqual(stats["nodes"], len(nodes))
+        return nodes, edges, stats
+
+    def test_small_word_graph(self):
+        # mother with only French interested: small graph, and French
+        # descendants connect through Latin path nodes (la not selected)
+        line_no = self.find_entry("mother", "en")
+        self.assertIsNotNone(line_no, "test word 'mother' not found")
+        nodes, edges, stats = self.check_graph(line_no, ["fr"])
+        self.assertGreaterEqual(stats["ancestors"], 1)
+        self.assertGreater(stats["path_nodes"], 0,
+                           "expected greyed path nodes (Latin) for fr descendants")
+        print(f"\n  mother/en (fr): {stats}")
+
+    def test_mother_graph(self):
+        line_no = self.find_entry("mother", "en")
+        self.assertIsNotNone(line_no, "test word 'mother' not found")
+        nodes, edges, stats = self.check_graph(line_no, ["en", "fr"])
+        print(f"\n  mother/en (en,fr): {stats}")
+        # end-to-end: real data -> DOT -> PDF
+        trigger = next(n for n in nodes if n["role"] == "trigger")
+        dot = graph.build_dot(nodes, edges, trigger, ["en", "fr"], stats)
+        pdf = graph.render_pdf(dot)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+
+    def test_cap_refusal_boundary(self):
+        # mother with en+fr+de+la is just over the default 500 cap
+        line_no = self.find_entry("mother", "en")
+        with self.assertRaises(graph.GraphTooLarge) as ctx:
+            graph.fetch_graph(self.conn, line_no, ["en", "fr", "de", "la"])
+        e = ctx.exception
+        self.assertGreater(e.node_count, e.cap)
+        self.assertIn("en", e.stats["lang_counts"])
+        print(f"\n  cap refusal OK: mother (en,fr,de,la) -> {e.node_count} nodes "
+              f"(cap {e.cap}), lang_counts={e.stats['lang_counts']}")
+
+    def test_cap_refusal_tiny_cap(self):
+        line_no = self.find_entry("mother", "en")
+        with self.assertRaises(graph.GraphTooLarge) as ctx:
+            graph.fetch_graph(self.conn, line_no, ["en"], cap=10)
+        self.assertGreater(ctx.exception.node_count, 10)
+
+    def test_no_ancestors_single_node(self):
+        # an entry with no closure rows as target -> single-node graph
+        with self.conn.cursor() as cur:
+            cur.execute(
+                """SELECT e.line_no FROM entries e
+                   WHERE e.status = 'RELEVANT'
+                     AND NOT EXISTS (SELECT 1 FROM closure c
+                                     WHERE c.target_line_no = e.line_no)
+                   LIMIT 1"""
+            )
+            r = cur.fetchone()
+        if r is None:
+            self.skipTest("no ancestor-less RELEVANT entry found")
+        nodes, edges, stats = self.check_graph(r[0], ["en"])
+        self.assertEqual(len(nodes), 1)
+        self.assertEqual(edges, [])
+
+
+class TestRoutes(unittest.TestCase):
+    """Flask test_client tests for the /graph permalink and /entry integration."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import app as app_module
+            cls.app_module = app_module
+            cls.client = app_module.app.test_client()
+            cls.client.get("/")  # fail fast if the DB is unreachable
+        except Exception as e:
+            raise unittest.SkipTest(f"app/DB unavailable: {e}")
+
+    def test_graph_pdf_direct(self):
+        r = self.client.get("/graph?line=17921&langs=fr")  # mother, French targets
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "application/pdf")
+        self.assertTrue(r.data.startswith(b"%PDF"))
+        self.assertIn("etyxplore-mother.pdf", r.headers.get("Content-Disposition", ""))
+
+    def test_graph_too_large(self):
+        r = self.client.get("/graph?line=17921&langs=en,fr,de,la")
+        self.assertEqual(r.status_code, 413)
+        self.assertIn(b"Graph too large", r.data)
+        self.assertIn(b"501", r.data)
+
+    def test_graph_word_lookup(self):
+        # natural-key lookup: PDF when unique, disambiguation page otherwise
+        r = self.client.get("/graph?word=mother&lang=en&langs=fr")
+        self.assertEqual(r.status_code, 200)
+        if r.mimetype == "application/pdf":
+            self.assertTrue(r.data.startswith(b"%PDF"))
+        else:
+            self.assertIn(b"/graph?line=", r.data)
+            self.assertIn(b"langs=fr", r.data)
+
+    def test_graph_invalid_langs(self):
+        r = self.client.get("/graph?line=17921&langs=xx,yy")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn(b"None of the requested language codes exist", r.data)
+
+    def test_graph_missing_line(self):
+        r = self.client.get("/graph?line=99999999&langs=en")
+        self.assertEqual(r.status_code, 404)
+
+    def test_graph_cookie_fallback(self):
+        client = self.app_module.app.test_client()
+        # cookie with 4 languages -> 501-node graph -> 413 proves the cookie
+        # was read (the entry-language fallback alone would be a 200 PDF)
+        client.set_cookie("loi", "en,fr,de,la")
+        r = client.get("/graph?line=17921")
+        self.assertEqual(r.status_code, 413)
+        # URL param wins over the cookie
+        r = client.get("/graph?line=17921&langs=fr")
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.mimetype, "application/pdf")
+
+    def test_entry_page_has_graph_permalink(self):
+        client = self.app_module.app.test_client()
+        r = client.get("/entry?line=17921")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn(b"Open graph PDF", r.data)
+        # no cookie -> target languages default to the entry's own language
+        self.assertIn(b"langs=en", r.data)
+        client.set_cookie("loi", "fr,de")
+        r = client.get("/entry?line=17921")
+        self.assertTrue(b"langs=fr%2Cde" in r.data or b"langs=fr,de" in r.data)
+
+    def test_entry_regression(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/entry?word=mother&lang=en").status_code, 200)
+        self.assertEqual(self.client.get("/api/words?word=moth").status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

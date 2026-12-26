@@ -10,7 +10,8 @@
   <a href="{{ url_for('index') }}" class="alert-link">Start a new search</a>.
 </div>
 {% else %}
-<p>{{ total }} matching RELEVANT {{ "entry" if total == 1 else "entries" }} — pick one:</p>
+<p>{{ total }} matching RELEVANT {{ "entry" if total == 1 else "entries" }} —
+  {% if graph_mode %}pick one to render its etymology graph (PDF){% else %}pick one{% endif %}:</p>
 <div class="table-responsive">
   <table class="table table-hover bg-white shadow-sm">
     <thead>

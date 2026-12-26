@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Graph too large — etyxplore{% endblock %}
+{% block content %}
+<h1 class="h3 mb-1">Graph too large</h1>
+<p class="text-muted">{{ e.word }} — {{ e.lang_name or e.lang_code }}</p>
+
+<div class="alert alert-warning">
+  This graph would render <strong>{{ node_count }}</strong> nodes; the server cap is
+  <strong>{{ cap }}</strong> (operator setting, <code>GRAPH_NODE_CAP</code>).
+  No PDF was generated.
+</div>
+
+<h2 class="h5">Breakdown</h2>
+<ul>
+  <li>Ancestors (always shown in full): {{ stats.ancestors }}</li>
+  <li>Descendants in target languages: {{ stats.descendants }}</li>
+  {% if stats.path_nodes %}<li>Intermediate path nodes: {{ stats.path_nodes }}</li>{% endif %}
+</ul>
+
+{% if langs %}
+<h2 class="h5">Descendants per target language</h2>
+<table class="table table-sm table-bordered bg-white mb-4">
+  <thead><tr><th>Language</th><th>Descendants</th></tr></thead>
+  <tbody>
+    {% for l in langs %}
+    <tr><td>{{ l.name }} ({{ l.code }})</td><td>{{ l.count }}</td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endif %}
+
+<p class="text-muted small">
+  Tip: words descending from productive proto-Indo-European roots can exceed the cap
+  even with a single target language — removing languages only helps when several
+  are selected.
+</p>
+<a href="{{ url_for('entry', line=e.line_no) }}" class="btn btn-outline-secondary btn-sm">← Back to entry</a>
+<a href="{{ url_for('index') }}" class="btn btn-outline-secondary btn-sm">Languages of interest</a>
+{% endblock %}

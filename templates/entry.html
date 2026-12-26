@@ -41,6 +41,21 @@
 <h2 class="h5">Permalink</h2>
 <input class="form-control mb-4" readonly value="{{ permalink }}" onclick="this.select()" aria-label="Permalink">
 
+<h2 class="h5">Etymology graph (PDF)</h2>
+{% if graph_permalink %}
+<p class="text-muted small mb-2">
+  All ancestors of this entry, plus their descendants in the target languages
+  (greyed nodes are intermediate steps; dashed borders mark reconstructions).
+  Target languages in this link:
+  {% for c in graph_langs %}<span class="badge text-bg-secondary">{{ c }}</span>{% endfor %}
+  — change them via <a href="{{ url_for('index') }}">languages of interest</a>.
+</p>
+<input class="form-control mb-2" readonly value="{{ graph_permalink }}" onclick="this.select()" aria-label="Graph permalink">
+<a href="{{ graph_permalink }}" class="btn btn-primary btn-sm mb-4">Open graph PDF</a>
+{% else %}
+<p class="text-muted small mb-4">No target languages available for a graph link.</p>
+{% endif %}
+
 <details class="mb-4">
   <summary class="text-muted">Raw JSON</summary>
   <pre class="border rounded p-2 bg-white small mt-2" style="white-space: pre-wrap;">{{ raw_json }}</pre>
