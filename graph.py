@@ -60,9 +60,15 @@ ancestor -> descendant path satisfies both, so the induced subgraph on the
 final node set is connected through real edges only (no shortcut edges).
 
 The affix-hub filter constants below are copied verbatim from
-build_closure.py (not importable: it runs main() at module level). Drawn
-edges must come from exactly the filtered graph the closure table was built
-from, otherwise the PDF would show edges the closure does not know about.
+build_closure.py (not importable: it runs main() at module level). The
+closure TABLE is built from the affix-filtered graph and node-set
+membership still comes from it, so affix hubs are not pulled into the
+graph. However (user decision, biomass->bios session): at render time,
+fetch_graph step 5 draws every documented edge whose both endpoints are
+already in the node set (no affix filter), and step 5b re-labels the
+trigger's upward chain over those unfiltered edges as blue ancestors, so
+etymologically-central combining forms (bio-, βιο-) render their real
+history even though the closure table never traversed it.
 """
 
 import io
@@ -128,6 +134,63 @@ class GraphTooLarge(Exception):
 
 class GraphvizError(Exception):
     """dot(1) failed, timed out, or was not found."""
+
+
+def _relabel_render_ancestors(nodes, edge_rels, trigger_line_no, node_ids,
+                              stats, lang_counts):
+    """Render-time history reproduction (user decision, biomass->bios session).
+
+    BFS upward from the trigger over the unfiltered edges (restricted to the
+    node set) and re-label every reached node as an "ancestor". The closure
+    table is affix-filtered, so combining-form ancestors like bio- are not
+    closure-ancestors of the trigger and would otherwise stay green
+    "descendant" — causing prepare_render step 1 to cut the very
+    same-language edges (bio- -> biomass) that draw the chain. Re-labelling
+    them blue marks them as the trigger's upward chain, which step 1
+    preserves.
+
+    form_of edges are NOT followed: they are lemma<->inflection identity
+    links, not etymological ancestry (same reason closure excludes them).
+    No new nodes are added; membership still comes from the filtered closure.
+
+    Mutates nodes' "role" in place and updates stats/lang_counts. Returns
+    the set of re-labelled line_nos.
+    """
+    rev = {}
+    for (s, t), rels in edge_rels.items():
+        if any(rel != "form_of" for rel in rels):
+            rev.setdefault(t, []).append(s)
+    render_ancestors = set()
+    seen_up = {trigger_line_no}
+    frontier = [trigger_line_no]
+    while frontier:
+        nxt = []
+        for u in frontier:
+            for v in rev.get(u, ()):
+                if v in node_ids and v not in seen_up:
+                    seen_up.add(v)
+                    render_ancestors.add(v)
+                    nxt.append(v)
+        frontier = nxt
+    relabelled = set()
+    for r in nodes:
+        ln = r["line_no"]
+        if ln in render_ancestors and r["role"] not in ("ancestor", "trigger"):
+            if r["role"] == "descendant":
+                lc = r["lang_code"]
+                if lc in lang_counts:
+                    lang_counts[lc] -= 1
+                    if lang_counts[lc] <= 0:
+                        del lang_counts[lc]
+                stats["descendants"] = stats.get("descendants", 0) - 1
+            elif r["role"] == "path":
+                stats["path_nodes"] = stats.get("path_nodes", 0) - 1
+            r["role"] = "ancestor"
+            relabelled.add(ln)
+    if relabelled:
+        stats["ancestors"] = stats.get("ancestors", 0) + len(relabelled)
+        stats["render_relabelled"] = len(relabelled)
+    return relabelled
 
 
 def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
@@ -236,26 +299,23 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
         r["role"] = role
         nodes.append(r)
 
-    # 5. Direct edges inside the node set, from the same filtered graph the
-    #    closure was built from (affix-hub filter, see module docstring).
+    # 5. Direct edges inside the node set, from the FULL edges table (no
+    #    affix-hub filter). User decision (biomass->bios session): the
+    #    closure TABLE stays affix-filtered, but at render time we draw
+    #    every documented edge whose BOTH endpoints are already in the node
+    #    set, so etymologically-central combining forms (bio-, βιο-) show
+    #    their real links. Node-set membership still comes from the filtered
+    #    closure, so affix hubs are not pulled in — only edges between
+    #    already-present nodes are added. Step 5b re-labels the trigger's
+    #    upward chain so prepare_render step 1 keeps these edges.
     #    The relation column feeds stats["edge_rels"] (relation set per edge
     #    pair), consumed by prepare_render's detour pruning via build_dot.
     cur.execute(
         """SELECT DISTINCT ed.source_line_no, ed.target_line_no, ed.relation
            FROM edges ed
-           JOIN entries es ON es.line_no = ed.source_line_no
            WHERE ed.source_line_no = ANY(%s)
-             AND ed.target_line_no = ANY(%s)
-             AND NOT (es.pos IS NOT NULL AND es.pos = ANY(%s))
-             AND NOT (ed.role IS NOT NULL
-                      AND (ed.role = ANY(%s) OR ed.role ~ %s))""",
-        (
-            list(node_ids),
-            list(node_ids),
-            list(AFFIX_POS),
-            list(AFFIX_ROLES),
-            AFFIX_ROLE_RE,
-        ),
+             AND ed.target_line_no = ANY(%s)""",
+        (list(node_ids), list(node_ids)),
     )
     edges = []
     seen_pairs = set()
@@ -267,6 +327,11 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
             seen_pairs.add(pair)
             edges.append(pair)
     stats["edge_rels"] = {p: frozenset(rs) for p, rs in edge_rels.items()}
+
+    # 5b. Render-time history reproduction: re-label the trigger's upward
+    #     chain over the unfiltered edges as blue ancestors (see helper).
+    _relabel_render_ancestors(nodes, edge_rels, trigger_line_no, node_ids,
+                              stats, lang_counts)
 
     # 6. Closure data for prepare_render step 2.7 (neologism-crowding
     #    pruning): (a) same-language closure pairs inside the node set —

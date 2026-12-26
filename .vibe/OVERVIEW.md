@@ -14,6 +14,50 @@ real Wiktionary page (`https://en.wiktionary.org/wiki/<word>#<Language>`;
 reconstructions under `Reconstruction:<Language>/<word>`), via the node URL
 attribute emitted by `graph.wiktionary_url()` in `build_dot`.
 
+## In-flight session note — biomass→bios link (uncommitted WIP)
+
+**Do not commit `build_edges.py` / `graph.py` as orphaned work — they are this
+session's intentional WIP.** A full edges+closure rebuild was running at the
+time of writing; re-verify edge/closure row counts below after it lands.
+
+Three changes, all user-approved:
+
+1. **`build_edges.py` — component-role POS filter + dash variants.**
+   `ROLE_POS = {"prefix": "prefix", "suffix": "suffix"}`. Refs carrying
+   role=prefix/suffix (from `{{prefix}}` arg2 / `{{suffix}}` arg3) now try a
+   dash-affixed variant (`bio`→`bio-`, `able`→`-able`) and filter matches to
+   the role's POS. Strict: if no role-POS entry exists for any variant, NO
+   edge (was: wrong-POS homograph). Fixes ~1.4K distinct wrong-POS prefix refs
+   (redirect) and drops ~522 with no prefix entry. New match_types:
+   `dash_append` / `dash_prepend`.
+
+2. **`build_edges.py` — Greek tonos-preserving fold.** `fold_greek_tonos()`
+   NFD-decomposes, strips all combining marks EXCEPT tonos (U+0301), recomposes
+   (NFC). `TONOS_FOLD_CODES = {"grc"}`. Fixes refs like `βῐ́ος` (iota+breve+
+   tonos) → entry `βίος` (precomposed tonos). Separate from the strip-all
+   `fold_diacritics` (grc deliberately NOT in diacritic_stripping). New
+   match_type: `tonos_fold`. `collect_pair_words()` mirrors all variant
+   generation for bulk preloading (pass 1 + pass 3a).
+
+3. **`graph.py` — render-time history reproduction.** Closure TABLE stays
+   affix-filtered (user decision: no recursive closure for combining forms).
+   But `fetch_graph` step 5 now draws ALL edges between already-present nodes
+   (affix filter removed), and new step 5b
+   (`_relabel_render_ancestors`) BFS-walks upward from the trigger over those
+   unfiltered edges (excluding form_of) and relabels reached nodes as blue
+   ancestors — so prepare_render step 1 keeps same-lang chain edges like
+   bio-→biomass. No new nodes added. This makes the chain
+   *gʷeyh₃- → βίος → βιο- → bio- → biomass render even though closure never
+   traversed it.
+
+**Why biomass didn't link to bios (root causes):** (a) `{{prefix|en|bio|mass}}`
+resolved `bio` to the homograph NOUN `bio` not the prefix `bio-`; (b) grc
+`βιο-`'s etymon ref `βῐ́ος` (breve+tonos) never matched entry `βίος` (tonos) —
+Unicode mismatch, no edge; (c) even with correct edges, the affix-hub filter
+kept bio-→biomass and βιο-→bio- out of the traversal graph. All three
+addressed above. Validated via `attic/validate_fixes.py` and
+`attic/validate_relabel.py` (both PASS).
+
 ## Current status
 
 **Pipeline: fully built and live.** All 5 stages have been run. The database

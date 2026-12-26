@@ -194,6 +194,114 @@ def fold_diacritics(word: str) -> str:
     return "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
 
 
+# Languages whose diacritic fallback preserves the tonos (U+0301) instead of
+# stripping all combining marks. Ancient Greek (grc) uses many diacritics
+# (breve, breath signs, iota subscript) that Wiktionary entries inconsistently
+# include, but the tonos is always significant and always present in lemma
+# forms. Example: the etymon ref 'βῐ́ος' (iota+breve U+1FD0 + combining tonos)
+# must fold to the entry 'βίος' (precomposed iota+tonos U+3AF), which the
+# strip-all fold_diacritics cannot do (it would also remove the tonos).
+# Modern Greek (el) is NOT included: monotonic orthography uses only the
+# tonos, so this fold would be a no-op for it.
+TONOS_FOLD_CODES = frozenset({"grc"})
+
+TONOS = "́"  # combining tonos, the one mark preserved by fold_greek_tonos
+
+
+def fold_greek_tonos(word: str) -> str:
+    """NFD-decompose, drop every combining mark except the tonos, recompose.
+
+    'βῐ́ος' (β + ἰ+breve + tonos + ο + ς) -> 'βίος' (β + ί + ο + ς).
+    Used as an exact-miss fallback for TONOS_FOLD_CODES, mirroring the
+    opt-in pattern of fold_diacritics but keeping the tonos significant.
+    """
+    decomposed = unicodedata.normalize("NFD", word)
+    kept = "".join(
+        ch for ch in decomposed
+        if unicodedata.category(ch) != "Mn" or ch == TONOS
+    )
+    return unicodedata.normalize("NFC", kept)
+
+
+# Component-role refs whose target entry must have a specific POS.
+# A {{prefix|en|bio|mass}} template's arg 2 carries role='prefix'; the
+# intended target is the prefix entry 'bio-', not the homograph noun 'bio'.
+# A {{suffix|en|love|able}} template's arg 3 carries role='suffix'; the
+# intended target is the suffix entry '-able', not the homograph adj 'able'.
+# Only roles listed here get dash-variant generation and POS filtering.
+ROLE_POS = {
+    "prefix": "prefix",
+    "suffix": "suffix",
+}
+
+
+def dash_variant(word: str, role: str) -> str | None:
+    """Dash-affixed alternative form for role-carrying refs, or None.
+
+    Prefix entries are lemma'd with a trailing dash ('bio-') while prefix
+    templates usually reference the bare stem ('bio'). Suffix entries use a
+    leading dash ('-able'). Reconstruction '*' is preserved in front.
+    """
+    core = word[1:] if word.startswith("*") else word
+    if role == "prefix":
+        if core.endswith("-"):
+            return None
+        return word + "-"
+    if role == "suffix":
+        if core.startswith("-"):
+            return None
+        if word.startswith("*"):
+            return "*-" + word[1:]
+        return "-" + word
+    return None
+
+
+def build_variants(word: str, role: str, base_label: str = "exact") -> list[tuple[str, str]]:
+    """(variant_word, match_type_label) pairs for one ref word.
+
+    Expands the base form plus any role-dash form through reconstruction
+    ('*'-stripping) variants. base_label is 'exact' for the primary pass and
+    'diacritic_fold'/'tonos_fold' for the fold fallbacks.
+    """
+    bases = [(word, base_label)]
+    dash = dash_variant(word, role) if role in ROLE_POS else None
+    if dash:
+        dash_label = "dash_append" if role == "prefix" else "dash_prepend"
+        if base_label != "exact":
+            dash_label = base_label + "_" + dash_label
+        bases.append((dash, dash_label))
+    variants = []
+    for base, label in bases:
+        for v in try_reconstruction_variants(base):
+            variants.append((v, label if v == base else label + "_reconstruction"))
+    return variants
+
+
+def collect_pair_words(word: str, role: str, code: str,
+                       diacritic_codes: frozenset[str],
+                       tonos_codes: frozenset[str] = TONOS_FOLD_CODES) -> set[str]:
+    """All word forms to preload into the lookup for one ref word.
+
+    Mirrors the variant generation in EntryLookup._resolve_in_code (exact +
+    reconstruction + role-dash, then fold fallbacks) so every form the
+    resolver may query is present in the bulk-loaded lookup.
+    """
+    words = set()
+    for v, _label in build_variants(word, role):
+        words.add(v)
+    fold_fns = []
+    if code in diacritic_codes:
+        fold_fns.append(fold_diacritics)
+    if code in tonos_codes:
+        fold_fns.append(fold_greek_tonos)
+    for fold_fn in fold_fns:
+        folded = fold_fn(word)
+        if folded != word:
+            for v, _label in build_variants(folded, role):
+                words.add(v)
+    return words
+
+
 # ---------------------------------------------------------------------------
 # Template-specific extractors
 # ---------------------------------------------------------------------------
@@ -446,9 +554,11 @@ def extract_form_of_pairs(senses) -> list[tuple[str, dict]]:
 class EntryLookup:
     """In-memory lookup: (lang_code, word) -> list of entry records."""
 
-    def __init__(self, diacritic_codes: frozenset[str] = frozenset()):
+    def __init__(self, diacritic_codes: frozenset[str] = frozenset(),
+                 tonos_codes: frozenset[str] = frozenset()):
         self.data: dict[tuple[str, str], list[tuple]] = {}
         self.diacritic_codes = diacritic_codes
+        self.tonos_codes = tonos_codes
         self.ambiguous_count = 0  # refs that matched multiple entries and could not be disambiguated
 
     def add(self, lang_code: str, word: str, line_no: int, pos: str,
@@ -461,20 +571,31 @@ class EntryLookup:
     def get(self, lang_code: str, word: str) -> list[tuple]:
         return self.data.get((lang_code, word), [])
 
-    def _resolve_in_code(self, code: str, ref: Ref, source_pos: str,
-                         match_prefix: str = ""):
-        """Try one language code: exact + reconstruction variants, then the
-        diacritic-fold fallback when the code is flagged. Returns
-        (resolved, decided): decided=True when this code produced matches
-        (resolved, or ambiguous -> no edges per policy); decided=False when
-        nothing matched here, so the caller may try the next (parent) code.
-        match_prefix labels parent-code hits (e.g. 'lang_parent:grc:')."""
-        for variant in try_reconstruction_variants(ref.word):
+    def _match_variants(self, code: str, ref: Ref, source_pos: str,
+                        match_prefix: str,
+                        variants: list[tuple[str, str]],
+                        role_pos: str) -> tuple:
+        """Iterate (word, label) variants for one code.
+
+        When role_pos is set (prefix/suffix component roles), matches are
+        filtered to that POS; a variant whose matches are all the wrong POS
+        is skipped in favour of the next variant (e.g. the dash form) rather
+        than settling for a homograph — better to miss an edge than draw a
+        wrong one. Returns (resolved, decided) like _resolve_in_code, or
+        (None, False) when no variant produced any acceptable match.
+        """
+        for variant, label in variants:
             matches = self.get(code, variant)
             if not matches:
                 continue
 
-            match_type = match_prefix + ("exact" if variant == ref.word else "reconstruction")
+            if role_pos:
+                filtered = [m for m in matches if m[1] == role_pos]
+                if not filtered:
+                    continue
+                matches = filtered
+
+            match_type = match_prefix + label
 
             if len(matches) == 1:
                 return [(matches[0][0], match_type)], True
@@ -486,30 +607,49 @@ class EntryLookup:
             # Still ambiguous: no edges created
             self.ambiguous_count += 1
             return [], True
+        return None, False
 
-        # Exact missed: try diacritic-folded fallback for flagged languages
+    def _resolve_in_code(self, code: str, ref: Ref, source_pos: str,
+                         match_prefix: str = ""):
+        """Try one language code: exact + reconstruction + role-dash variants,
+        then the diacritic-fold and tonos-fold fallbacks when flagged.
+        Returns (resolved, decided): decided=True when this code produced
+        matches (resolved, or ambiguous -> no edges per policy); decided=False
+        when nothing matched here, so the caller may try the next (parent)
+        code. match_prefix labels parent-code hits (e.g. 'lang_parent:grc:').
+        """
+        role_pos = ROLE_POS.get(ref.role, "")
+
+        # Phase 1: exact + reconstruction + role-dash variants.
+        resolved, decided = self._match_variants(
+            code, ref, source_pos, match_prefix,
+            build_variants(ref.word, ref.role), role_pos,
+        )
+        if decided:
+            return resolved, decided
+
+        # Phase 2: fold fallbacks for flagged languages. Each fold is tried
+        # only when it changes the word; role-dash variants of the folded
+        # form are included so e.g. a prefix ref also finds 'bio-' after
+        # folding. Fold order: strip-all diacritics, then tonos-preserving.
+        fold_specs = []
         if code in self.diacritic_codes:
-            folded = fold_diacritics(ref.word)
-            if folded != ref.word:
-                for variant in try_reconstruction_variants(folded):
-                    matches = self.get(code, variant)
-                    if not matches:
-                        continue
+            fold_specs.append(("diacritic_fold", fold_diacritics))
+        if code in self.tonos_codes:
+            fold_specs.append(("tonos_fold", fold_greek_tonos))
 
-                    match_type = match_prefix + "diacritic_fold"
-                    if variant != folded:
-                        match_type += "_reconstruction"
+        for fold_label, fold_fn in fold_specs:
+            folded = fold_fn(ref.word)
+            if folded == ref.word:
+                continue
+            resolved, decided = self._match_variants(
+                code, ref, source_pos, match_prefix,
+                build_variants(folded, ref.role, base_label=fold_label),
+                role_pos,
+            )
+            if decided:
+                return resolved, decided
 
-                    if len(matches) == 1:
-                        return [(matches[0][0], match_type)], True
-
-                    disambiguated = self._disambiguate(matches, ref, source_pos)
-                    if disambiguated and len(disambiguated) == 1:
-                        return [(disambiguated[0][0], match_type)], True
-
-                    # Still ambiguous: no edges created
-                    self.ambiguous_count += 1
-                    return [], True
         return None, False
 
     def resolve(self, ref: Ref, source_pos: str = "") -> list[tuple[int, str]]:
@@ -608,6 +748,8 @@ def build_edges():
     diacritic_codes = frozenset(r[0] for r in cur.fetchall())
     conn.commit()
     print(f"Diacritic-stripping languages: {sorted(diacritic_codes)}", flush=True)
+    print(f"Tonos-preserving fold languages: {sorted(TONOS_FOLD_CODES)}", flush=True)
+    print(f"Role-POS filtered roles: {sorted(ROLE_POS)}", flush=True)
 
     # ------------------------------------------------------------------
     # Pass 1: collect unique (lang_code, word) pairs and source line_nos
@@ -645,17 +787,12 @@ def build_edges():
                     # Collect the ref's own code plus etymology-only parent
                     # codes, so the bulk lookup can resolve parent fallbacks
                     # (refs pointing at gkm/grc-koi/... query grc/la/... entries).
+                    # collect_pair_words covers exact + reconstruction +
+                    # role-dash + fold variants for each code.
                     for code in [ref.lang_code] + parent_chain(ref.lang_code):
-                        unique_pairs.add((code, ref.word))
-                        if ref.word.startswith("*"):
-                            unique_pairs.add((code, ref.word[1:]))
-                        # Also collect diacritic-folded variant for flagged languages
-                        if code in diacritic_codes:
-                            folded = fold_diacritics(ref.word)
-                            if folded != ref.word:
-                                unique_pairs.add((code, folded))
-                                if folded.startswith("*"):
-                                    unique_pairs.add((code, folded[1:]))
+                        for w in collect_pair_words(ref.word, ref.role, code,
+                                                    diacritic_codes):
+                            unique_pairs.add((code, w))
             if processed % PROGRESS_EVERY == 0:
                 print(f"  {processed:,} templates, {len(unique_pairs):,} unique pairs "
                       f"[{time.perf_counter()-t1:.1f}s]", flush=True)
@@ -676,7 +813,8 @@ def build_edges():
     t2 = time.perf_counter()
     print("Loading matching entries into memory...", flush=True)
 
-    lookup = EntryLookup(diacritic_codes=diacritic_codes)
+    lookup = EntryLookup(diacritic_codes=diacritic_codes,
+                         tonos_codes=TONOS_FOLD_CODES)
     cur.execute("""
         SELECT e.lang_code, e.word, e.line_no, e.pos, e.etymology_number,
                e.json->'senses' AS senses
@@ -851,17 +989,10 @@ def build_edges():
                 continue
             fo_entries += 1
             for w, _raw_obj in pairs:
-                form_of_pairs.add((lang_code, w))
-                if w.startswith("*"):
-                    form_of_pairs.add((lang_code, w[1:]))
-                # Diacritic-folded variant for flagged languages (same
-                # collection rule as pass 1).
-                if lang_code in diacritic_codes:
-                    folded = fold_diacritics(w)
-                    if folded != w:
-                        form_of_pairs.add((lang_code, folded))
-                        if folded.startswith("*"):
-                            form_of_pairs.add((lang_code, folded[1:]))
+                # form_of refs carry no component role; collect exact +
+                # reconstruction + fold variants (same rule as pass 1).
+                for wf in collect_pair_words(w, "", lang_code, diacritic_codes):
+                    form_of_pairs.add((lang_code, wf))
             if fo_entries % PROGRESS_EVERY == 0:
                 print(f"  {fo_entries:,} form_of entries, {len(form_of_pairs):,} unique pairs "
                       f"[{time.perf_counter()-t4:.1f}s]", flush=True)
