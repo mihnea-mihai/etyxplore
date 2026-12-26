@@ -5,13 +5,20 @@ OUTPUT_PATH = "input/trimmed-wiktextract.jsonl"
 
 
 def trim_senses(senses):
-    """Keep only the first 3 sense objects, and from each only the 'glosses' node."""
+    """Keep only the first 3 sense objects; from each keep 'glosses' and 'form_of'.
+
+    A sense is kept when it has at least one of those keys — a pure form_of
+    sense without glosses must survive, since build_edges.py's form_of pass
+    reads senses[k].form_of[k].word from the trimmed json.
+    """
     if not isinstance(senses, list):
         return senses
     trimmed = []
     for sense in senses[:3]:
-        if isinstance(sense, dict) and "glosses" in sense:
-            trimmed.append({"glosses": sense["glosses"]})
+        if isinstance(sense, dict):
+            kept = {k: sense[k] for k in ("glosses", "form_of") if k in sense}
+            if kept:
+                trimmed.append(kept)
     return trimmed
 
 

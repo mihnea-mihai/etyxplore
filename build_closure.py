@@ -14,6 +14,13 @@ Design (decided Dec 26 with the user, recorded in .vibe/OVERVIEW.md):
   relation='af' is deliberately NOT filtered (its NULL-role edges include
   compounds we want to keep).
 
+- form_of edges (lemma -> inflection entry, added by build_edges.py
+  pass 3) are EXCLUDED from the traversal graph by template_name
+  (user decision: inflections must not become traversable
+  descendants/ancestors — with ~5.7M form_of entries they would explode
+  the closure). They remain in `edges` for display/provenance; graph.py
+  may still draw them when both endpoints are in the node set.
+
 - `closure(source_line_no, target_line_no, depth, source_lang, target_lang)`
   holds every (ascendant, descendant) pair reachable in the filtered graph,
   with depth = MINIMUM hops (depth 1 = direct documented edge = "rank 0" in
@@ -52,6 +59,9 @@ AFFIX_ROLE_RE = r"^\+(suf|pre|suffix|prefix|infix|affix|af|circumfix|interfix)$"
 
 # Expected ranges from the Dec 26 measurements (unfiltered: 4,509,636 edge
 # rows / 3,228,687 distinct pairs; affix filters remove ~1M rows / ~23%).
+# form_of edges (pass 3 of build_edges.py) are excluded below, so the
+# filtered pair count stays comparable to the pre-form_of build even
+# though the unfiltered totals grow.
 MIN_FILTERED_PAIRS = 1_000_000
 MAX_FILTERED_PAIRS = 3_228_687
 
@@ -62,7 +72,8 @@ SELECT count(*) AS total,
                          AND (ed.role = ANY(%s) OR ed.role ~ %s)) AS role_affix,
        count(*) FILTER (WHERE (es.pos IS NOT NULL AND es.pos = ANY(%s))
                          AND (ed.role IS NOT NULL
-                              AND (ed.role = ANY(%s) OR ed.role ~ %s))) AS both
+                              AND (ed.role = ANY(%s) OR ed.role ~ %s))) AS both,
+       count(*) FILTER (WHERE ed.template_name = 'form_of') AS form_of_rows
 FROM edges ed
 JOIN entries es ON es.line_no = ed.source_line_no
 """
@@ -74,6 +85,7 @@ JOIN entries es ON es.line_no = ed.source_line_no
 JOIN entries et ON et.line_no = ed.target_line_no
 WHERE NOT (es.pos IS NOT NULL AND es.pos = ANY(%s))
   AND NOT (ed.role IS NOT NULL AND (ed.role = ANY(%s) OR ed.role ~ %s))
+  AND ed.template_name <> 'form_of'
 """
 
 CREATE_SQL = """
@@ -108,11 +120,12 @@ def main():
         (list(AFFIX_POS), list(AFFIX_ROLES), AFFIX_ROLE_RE,
          list(AFFIX_POS), list(AFFIX_ROLES), AFFIX_ROLE_RE),
     )
-    total, pos_affix, role_affix, both = cur.fetchone()
+    total, pos_affix, role_affix, both, form_of_rows = cur.fetchone()
     removed = pos_affix + role_affix - both
     print(
         f"audit: total_edges={total} pos_affix={pos_affix} role_affix={role_affix} "
-        f"both={both} removed={removed} ({removed / total:.1%})",
+        f"both={both} removed={removed} ({removed / total:.1%}) "
+        f"form_of_rows={form_of_rows} (excluded from traversal)",
         flush=True,
     )
 
