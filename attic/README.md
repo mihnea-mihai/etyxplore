@@ -38,4 +38,36 @@ estimate.
 - `verify_node_links.py` — end-to-end check that a live-DB graph PDF carries
   clickable Wiktionary link annotations resolving HTTP 200 (run:
   `python attic/verify_node_links.py mass en`)
+
+### Neologism-crowding pruning (step 2.7) investigation, Dec 26
+
+Rule design for `graph.py` prepare_render step 2.7 (see `.vibe/OVERVIEW.md`
+and `static/TEST_CASES.md`). Read in order:
+
+- `inspect_biotic.py` — dumped the live viață/ro graph around the
+  biotic/oxibiotic/prebiotic family (chains, roles, closure depths)
+- `measure_reach.py` + `reach_report.txt` — first reach measurement:
+  literal "min depth to any common ancestor wins" prunes 21–25 of ~29
+  greens per graph and even removes biotic itself (at grc βίος,
+  biologie/microb sit at d2 vs biotic's d3)
+- `measure_reach2.py` + `reach_report2.txt` — localized variants
+  (nearest-firing-ancestor cells); showed the grc/la flag is load-bearing
+- `inspect_chains.py` + `chains_report.txt` — rendered chains from flagged
+  (grc/la) ancestors to specific greens; confirmed βίος has rendered Greek
+  children, cartel-family chains contain the inh edge charta(la)→carta(it)
+- `dump_graphs.py` + `graphs.json` — rendered graph structures (post
+  prepare_render) for viață/cântar/carte/life, used by the simulators
+- `explore_graphs.py` + `explore_out.txt` — induced subgraphs around key
+  nodes (chintal's Arabic root, charta, Germania, βίος)
+- `simulate_rule.py` + `sim_out.txt` — candidate rule parses vs the user's
+  statements; exposed the cross-class vs same-class tension
+- `simulate_final.py` / `simulate_final2.py` / `simulate_final3.py` —
+  final semantics iterations (same-chain-language classes, tie-break,
+  same-word guard, identical-chain guard); `simulate_final3.py` is the
+  reference implementation the shipped `_prune_neologism_crowding` matches
+- `verify_step27.py` — live verification: runs fetch_graph + prepare_render
+  with vs without the closure data on viață/cântar/carte/life and prints
+  exactly what step 2.7 removes (expected: viață {oxibiotic(ro)},
+  cântar {}, carte {pangermanist(ro)}, life {})
+- `q_biotic.sql` — scratch SQL queries (entry/edge/closure lookups)
 - `TODO` — was empty

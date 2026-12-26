@@ -214,7 +214,7 @@ descendants of those ancestors in target languages + path nodes (ancestors of
 descendants ∩ descendants of ancestors, keeping the subgraph connected through
 real edges only).
 
-**Render-time trimming** (`prepare_render`, 6 steps):
+**Render-time trimming** (`prepare_render`, 7 steps):
 1. Same-language edge cuts (except trigger's chain, trigger's downward links,
    grey path→path tissue, and form_of identity links)
 2. First-green-per-path pruning (a target-lang node survives only if reachable
@@ -223,6 +223,20 @@ real edges only).
    w1→w3→w4 is an af+bor detour)
 2.6. Same-language derivative pruning (green node with green same-lang parent
    is redundant)
+2.7. Neologism-crowding pruning (user decision Dec 26): at a rendered
+   grc/la node (flag list: `neologism_languages.py`) with NO rendered
+   same-language descendants, same-target-lang green descendants compete
+   within chain classes (shortest rendered chain with no inh edge, ≥1
+   intermediate, all intermediates one language); shallowest closure depth
+   wins, exact ties keep one survivor across different words/chains
+   (same-word duplicates and identical-chain ties all stay); cross-class
+   greens never compete; the trigger never fires. Needs
+   `stats["closure_same_lang"]` + `stats["closure_depths"]` from
+   `fetch_graph`. E.g. viață/ro: grc βιωτικός fires, exactly one of
+   oxibiotic/prebiotic(ro) survives (en-class tie at d3), biotic(ro)
+   (fr chain) stays; grc βίος skipped (rendered grc children) so
+   aerobic/biologie/etc. stay. Reference sim: `attic/simulate_final3.py`;
+   live check: `attic/verify_step27.py`.
 3. Transitive reduction (A→C omitted when A→B→C exists)
 4. Foreign-leaf pruning (no leaf outside interested languages, trigger excepted)
 
@@ -281,6 +295,7 @@ injected via pypdf (`word (lang) [langs]`).
 | `language_status.py` | `build_db.py` | languages.status derivation SQL |
 | `template_types.py` | `build_db.py` | Template registry classification SQL |
 | `diacritic_languages.py` | `build_db.py` | Curated diacritic-stripping language list |
+| `neologism_languages.py` | `graph.py` | Curated neologism-prone language flag (grc/la) for render-time step 2.7; render-time only, no pipeline re-run |
 | `document_db.py` | standalone | Generates `db_documentation.md` from live DB |
 
 ## Key facts

@@ -1097,6 +1097,193 @@ class TestSameLangDerivativePruning(unittest.TestCase):
         self.assertIn((5, 6), e2)
 
 
+class TestNeologismCrowding(unittest.TestCase):
+    """Step 2.7 (user decision Dec 26): neologism-crowding pruning at
+    rendered grc/la nodes with NO rendered same-language descendants.
+    Same-target-language greens compete within chain classes (shortest
+    qualifying rendered chain: no inh edge, >=1 intermediate, all
+    intermediates one language); the shallowest (closure depth) wins;
+    exact ties keep one survivor across different words/chains; greens
+    with inh or language-mingled chains never compete; cross-class greens
+    never compete. Reference: attic/simulate_final3.py + live verification
+    on viață/cântar/carte/life (attic/verify_step27.py)."""
+
+    def run_pr(self, nodes, edges, rels, sl, depths, trigger=2, langs=None):
+        n2, e2 = graph.prepare_render(nodes, edges, trigger, rels, langs,
+                                      sl, depths)
+        return {n["line_no"] for n in n2}, set(e2)
+
+    def trio_graph(self):
+        """The viață/ro shape. 1 root(ine-pro) -> 2 trigger(ro);
+        1 -> 3 βίος(grc,path) -af-> 4 βιωτικός(grc,path) [same-lang grey
+        tissue]; 4 -bor-> 5 biotique(fr,path) -bor-> 6 biotic(ro,green)
+        [d2, class fr]; 4 -der-> 7 biotic(en,path) -prefix-> 8
+        oxybiotic(en,path) -bor-> 9 oxibiotic(ro,green) [d3, class en];
+        7 -af-> 10 prebiotic(en,path) -bor-> 11 prebiotic(ro,green)
+        [d3, class en]. Node 3 is skipped (rendered grc child 4); node 4
+        fires: class fr solo (6 stays), class en ties at d3 -> exactly one
+        of 9/11 survives (lowest line_no keeper), cross-class never
+        competes (6 is not pruned by the en class)."""
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "viață", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "βίος", "lang_code": "grc", "role": "path"},
+            {"line_no": 4, "word": "βιωτικός", "lang_code": "grc", "role": "path"},
+            {"line_no": 5, "word": "biotique", "lang_code": "fr", "role": "path"},
+            {"line_no": 6, "word": "biotic", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 7, "word": "biotic", "lang_code": "en", "role": "path"},
+            {"line_no": 8, "word": "oxybiotic", "lang_code": "en", "role": "path"},
+            {"line_no": 9, "word": "oxibiotic", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 10, "word": "prebiotic", "lang_code": "en", "role": "path"},
+            {"line_no": 11, "word": "prebiotic", "lang_code": "ro", "role": "descendant"},
+        ]
+        edges = [(1, 2), (1, 3), (3, 4), (4, 5), (5, 6), (4, 7), (7, 8),
+                 (8, 9), (7, 10), (10, 11)]
+        rels = {(1, 2): frozenset({"root"}), (1, 3): frozenset({"der"}),
+                (3, 4): frozenset({"af"}), (4, 5): frozenset({"bor", "der"}),
+                (5, 6): frozenset({"bor"}), (4, 7): frozenset({"der"}),
+                (7, 8): frozenset({"prefix"}), (8, 9): frozenset({"bor"}),
+                (7, 10): frozenset({"af"}), (10, 11): frozenset({"bor"})}
+        sl = {(3, 4)}  # βίος has a rendered grc descendant -> skipped
+        depths = {(4, 6): 2, (4, 9): 3, (4, 11): 3,
+                  (3, 6): 3, (3, 9): 4, (3, 11): 4}
+        return nodes, edges, rels, sl, depths
+
+    def test_tie_keeps_exactly_one_and_cross_class_never_competes(self):
+        nodes, edges, rels, sl, depths = self.trio_graph()
+        ids, e2 = self.run_pr(nodes, edges, rels, sl, depths)
+        self.assertIn(6, ids)           # biotic(ro): French class, untouched
+        self.assertIn(9, ids)           # oxibiotic(ro): wins the en tie (ln 9)
+        self.assertNotIn(11, ids)        # prebiotic(ro): loses the en tie
+        self.assertIn(3, ids)           # skipped βίος still rendered
+        self.assertIn(4, ids)           # firing βιωτικός still rendered
+        self.assertNotIn(10, ids)       # prebiotic(en) dangles out (foreign leaf)
+
+    def test_step_skipped_without_closure_data(self):
+        nodes, edges, rels, sl, depths = self.trio_graph()
+        n2, e2 = graph.prepare_render(nodes, edges, 2, rels)  # no closure data
+        ids = {n["line_no"] for n in n2}
+        self.assertIn(6, ids)
+        self.assertIn(9, ids)
+        self.assertIn(11, ids)          # no pruning without the closure data
+
+    def test_strictly_deeper_same_class_pruned(self):
+        """The carte/pangermanist shape. 1 root -> 2 trigger(ro);
+        1 -> 3 Germania(la,path) -uder-> 4 germaniste(fr,path) -bor-> 5
+        germanist(ro,green) [d2, class fr]; 4 -uder-> 6 pangermaniste(fr,
+        path) -bor-> 7 pangermanist(ro,green) [d3, class fr]. (4->6 is uder,
+        not af, so step 2.5's detour triangle cannot fire and 2.7 does the
+        pruning.) 3 fires (no rendered la descendants)."""
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "carte", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "Germania", "lang_code": "la", "role": "path"},
+            {"line_no": 4, "word": "germaniste", "lang_code": "fr", "role": "path"},
+            {"line_no": 5, "word": "germanist", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 6, "word": "pangermaniste", "lang_code": "fr", "role": "path"},
+            {"line_no": 7, "word": "pangermanist", "lang_code": "ro", "role": "descendant"},
+        ]
+        edges = [(1, 2), (1, 3), (3, 4), (4, 5), (4, 6), (6, 7)]
+        rels = {(1, 2): frozenset({"root"}), (1, 3): frozenset({"der"}),
+                (3, 4): frozenset({"uder"}), (4, 5): frozenset({"bor"}),
+                (4, 6): frozenset({"uder"}), (6, 7): frozenset({"bor"})}
+        sl = set()
+        depths = {(3, 5): 2, (3, 7): 3}
+        ids, e2 = self.run_pr(nodes, edges, rels, sl, depths)
+        self.assertIn(5, ids)           # germanist stays (shallower)
+        self.assertNotIn(7, ids)        # pangermanist pruned (d3 > d2, same class)
+        self.assertNotIn(6, ids)        # pangermaniste dangles out
+
+    def test_inh_chain_and_direct_edge_never_compete(self):
+        """The cântar/chintal shape. 1 root -> 2 trigger(ro);
+        1 -> 3 centum(la,path) -af-> 4 centenarius(la,path) [same-lang
+        tissue; 3 skipped]; 4 -lbor-> 5 centenar(ro,green) [d1 DIRECT — no
+        intermediates, never competes]; 4 -bor-> 6 κεντηνάριον(grc,path)
+        -der-> 7 قنطار(ar,path) -der-> 8 quintal(fro,path) -inh-> 9
+        quintal(fr,path) -bor-> 10 chintal(ro,green) [chain contains an inh
+        edge -> never competes]. 4 fires; nothing is pruned."""
+        nodes = [
+            {"line_no": 1, "word": "*ḱm̥tóm", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "cântar", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "centum", "lang_code": "la", "role": "path"},
+            {"line_no": 4, "word": "centenarius", "lang_code": "la", "role": "path"},
+            {"line_no": 5, "word": "centenar", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 6, "word": "κεντηνάριον", "lang_code": "grc", "role": "path"},
+            {"line_no": 7, "word": "قنطار", "lang_code": "ar", "role": "path"},
+            {"line_no": 8, "word": "quintal", "lang_code": "fro", "role": "path"},
+            {"line_no": 9, "word": "quintal", "lang_code": "fr", "role": "path"},
+            {"line_no": 10, "word": "chintal", "lang_code": "ro", "role": "descendant"},
+        ]
+        edges = [(1, 2), (1, 3), (3, 4), (4, 5), (4, 6), (6, 7), (7, 8),
+                 (8, 9), (9, 10)]
+        rels = {(1, 2): frozenset({"root"}), (1, 3): frozenset({"der"}),
+                (3, 4): frozenset({"af"}), (4, 5): frozenset({"lbor"}),
+                (4, 6): frozenset({"bor"}), (6, 7): frozenset({"der"}),
+                (7, 8): frozenset({"der"}), (8, 9): frozenset({"inh"}),
+                (9, 10): frozenset({"bor"})}
+        sl = {(3, 4)}  # centum has a rendered la descendant -> skipped
+        depths = {(4, 5): 1, (4, 10): 5, (6, 10): 4}
+        ids, e2 = self.run_pr(nodes, edges, rels, sl, depths)
+        self.assertEqual(ids, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10})  # all stay
+
+    def test_same_word_and_identical_chain_ties_stay(self):
+        """Guards. 1 root -> 2 trigger(ro); 1 -> 3 χάρτης(grc,path) [fires];
+        3 -bor-> 4 charta(la,path) -der-> 5 cartă(ro,green) and -der-> 6
+        cărturar(ro,green) [both d2 via the IDENTICAL intermediate chain
+        (4,) — identical-chain guard]; 3 -bor-> 7 elleipsis(la,path) -bor->
+        8 éclipse(fr,green) and 3 -bor-> 9 eclipsis(la,path) -bor-> 10
+        éclipse(fr,green) [both d2, class la, different chains but the SAME
+        word+lang — same-word guard]. Node 4 (la) also fires but its greens
+        are direct (no intermediates) so nothing competes there."""
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "carte", "lang_code": "ro", "role": "trigger"},
+            {"line_no": 3, "word": "χάρτης", "lang_code": "grc", "role": "path"},
+            {"line_no": 4, "word": "charta", "lang_code": "la", "role": "path"},
+            {"line_no": 5, "word": "cartă", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 6, "word": "cărturar", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 7, "word": "elleipsis", "lang_code": "la", "role": "path"},
+            {"line_no": 8, "word": "éclipse", "lang_code": "fr", "role": "descendant"},
+            {"line_no": 9, "word": "eclipsis", "lang_code": "la", "role": "path"},
+            {"line_no": 10, "word": "éclipse", "lang_code": "fr", "role": "descendant"},
+        ]
+        edges = [(1, 2), (1, 3), (3, 4), (4, 5), (4, 6), (3, 7), (7, 8),
+                 (3, 9), (9, 10)]
+        rels = {(1, 2): frozenset({"root"}), (1, 3): frozenset({"der"}),
+                (3, 4): frozenset({"bor"}), (4, 5): frozenset({"der"}),
+                (4, 6): frozenset({"der"}), (3, 7): frozenset({"bor"}),
+                (7, 8): frozenset({"bor"}), (3, 9): frozenset({"bor"}),
+                (9, 10): frozenset({"bor"})}
+        sl = set()
+        depths = {(3, 5): 2, (3, 6): 2, (3, 8): 2, (3, 10): 2,
+                  (4, 5): 1, (4, 6): 1, (7, 8): 1, (9, 10): 1}
+        ids, e2 = self.run_pr(nodes, edges, rels, sl, depths)
+        self.assertEqual(ids, {1, 2, 3, 4, 5, 6, 7, 8, 9, 10})  # all stay
+
+    def test_trigger_never_fires(self):
+        """1 root(ine-pro) -> 2 trigger(LA) -der-> 3 vita(fr,path) -bor-> 4
+        via(ro,green) [d2 class fr]; 2 -der-> 5 vivace(fr,path) -bor-> 6
+        vivace(ro,green) [d2 class fr]. The trigger is la with no la
+        descendants — it would fire and tie-break 4/6 — but never fires."""
+        nodes = [
+            {"line_no": 1, "word": "*gʷeyh₃-", "lang_code": "ine-pro", "role": "ancestor"},
+            {"line_no": 2, "word": "vita", "lang_code": "la", "role": "trigger"},
+            {"line_no": 3, "word": "vita", "lang_code": "fr", "role": "path"},
+            {"line_no": 4, "word": "via", "lang_code": "ro", "role": "descendant"},
+            {"line_no": 5, "word": "vivace", "lang_code": "fr", "role": "path"},
+            {"line_no": 6, "word": "vivace", "lang_code": "ro", "role": "descendant"},
+        ]
+        edges = [(1, 2), (2, 3), (3, 4), (2, 5), (5, 6)]
+        rels = {(1, 2): frozenset({"root"}), (2, 3): frozenset({"der"}),
+                (3, 4): frozenset({"bor"}), (2, 5): frozenset({"der"}),
+                (5, 6): frozenset({"bor"})}
+        sl = set()
+        depths = {(2, 4): 2, (2, 6): 2}
+        ids, e2 = self.run_pr(nodes, edges, rels, sl, depths)
+        self.assertIn(4, ids)
+        self.assertIn(6, ids)           # both stay: the trigger never fires
+
+
 def leaf_graph():
     """Synthetic graph for foreign-leaf pruning tests (mirrors the reported
     viață/ro bug): 1 ancestor(ine-pro) -> 2 trigger(ro); 1 -> 3 path(fr);

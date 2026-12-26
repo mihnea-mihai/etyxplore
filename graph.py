@@ -26,6 +26,17 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   interested languages — the trigger excepted (prepare_render step 4,
   iterated to a fixpoint plus a connectivity re-prune). E.g. vivacité(fr)
   no longer dangles as a final node in the viață/ro graph.
+- Neologism-crowding pruning (user decision, Dec 26): at a rendered node in
+  a neologism-prone language (NEOLOGISM_PRONE_LANGS, see
+  neologism_languages.py — grc/la) with no rendered same-language
+  descendants, same-target-language green descendants compete within chain
+  classes (rendered chains with no inh edge, all intermediates in one
+  language); the shallowest wins, exact ties keep one survivor across
+  different words/chains. Cross-class greens never compete. E.g. in
+  viață/ro, grc βιωτικός fires and exactly one of oxibiotic/prebiotic(ro)
+  survives (English-class tie at d3), while biotic(ro) (French chain, d2)
+  is a different class and stays; grc βίος is skipped (rendered Greek
+  children) so aerobic/biologie/etc. stay (prepare_render step 2.7).
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
 - Clickable nodes (user decision, Dec 26): every node carries a DOT URL
@@ -63,6 +74,8 @@ from urllib.parse import quote
 
 from psycopg.rows import dict_row
 from pypdf import PdfReader, PdfWriter
+
+from neologism_languages import NEOLOGISM_PRONE_LANGS
 
 # --- copied verbatim from build_closure.py (keep in sync!) ---
 AFFIX_POS = ("suffix", "prefix", "interfix", "circumfix", "infix", "combining_form")
@@ -254,6 +267,37 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
             seen_pairs.add(pair)
             edges.append(pair)
     stats["edge_rels"] = {p: frozenset(rs) for p, rs in edge_rels.items()}
+
+    # 6. Closure data for prepare_render step 2.7 (neologism-crowding
+    #    pruning): (a) same-language closure pairs inside the node set —
+    #    the skip check ("a grc/la node WITH rendered same-language
+    #    descendants is a productive classical root, all branches
+    #    preserved"); (b) closure depths from every node to every green
+    #    (descendant-role) node — the "distance" the pruning compares
+    #    (user's viață example: biotic d2 vs oxibiotic/prebiotic d3 from
+    #    grc βιωτικός). closure excludes form_of edges natively, so
+    #    identity links never count as same-language descendants.
+    cur.execute(
+        """SELECT source_line_no, target_line_no FROM closure
+           WHERE source_line_no = ANY(%s) AND target_line_no = ANY(%s)
+             AND source_lang = target_lang""",
+        (list(node_ids), list(node_ids)),
+    )
+    stats["closure_same_lang"] = {(r["source_line_no"], r["target_line_no"])
+                                  for r in cur.fetchall()}
+    green_ids = [n["line_no"] for n in nodes if n["role"] == "descendant"]
+    if green_ids:
+        cur.execute(
+            """SELECT source_line_no, target_line_no, depth FROM closure
+               WHERE source_line_no = ANY(%s) AND target_line_no = ANY(%s)""",
+            (list(node_ids), green_ids),
+        )
+        stats["closure_depths"] = {
+            (r["source_line_no"], r["target_line_no"]): r["depth"]
+            for r in cur.fetchall()
+        }
+    else:
+        stats["closure_depths"] = {}
     cur.close()
     return nodes, edges, stats
 
@@ -430,13 +474,18 @@ def _node_label(node):
 
 
 def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
-                   lang_codes=None):
+                   lang_codes=None, closure_same_lang=None,
+                   closure_depths=None):
     """Render-time trimming (user decisions, Dec 26). All trimming happens
-    here, before DOT rendering; fetch_graph only adds the edge-relation
-    provenance column (stats["edge_rels"]) that step 2.5 needs.
+    here, before DOT rendering; fetch_graph only adds the provenance data
+    the steps need: stats["edge_rels"] (edge-relation sets, steps 2.5/2.6)
+    and stats["closure_same_lang"] + stats["closure_depths"] (step 2.7).
     edge_rels (optional) maps an edge pair (source, target) to
     its set of relation names — stats["edge_rels"] from fetch_graph; when
     None/empty the detour step (2.5) is skipped (backward compatible).
+    closure_same_lang / closure_depths (optional) are the closure pairs
+    fetch_graph collects for step 2.7; when either is None that step is
+    skipped (backward compatible).
 
     1. Same-language edges are cut except (a) edges on the trigger's upward
        chain (both endpoints ancestors/trigger — "you need it to go up"),
@@ -479,6 +528,29 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
        pruned as redundant — vitalitate(ro) because of vital(ro);
        viperin(ro) has no ro parent and stays. See
        _prune_same_lang_derivatives.
+    2.7 Neologism-crowding pruning (user decision, Dec 26; needs
+       closure_same_lang + closure_depths): a rendered node in a
+       neologism-prone language (NEOLOGISM_PRONE_LANGS — grc, la) that has
+       NO rendered same-language descendants is a neologism source; a
+       flagged node WITH same-language descendants is a productive
+       classical root and all its branches are preserved (grc βίος keeps
+       its cloud because βιωτικός/βιογραφία/κοινόβιος are rendered; the
+       trigger never fires). At a neologism source, its same-target-
+       language green descendants compete within chain classes: a green
+       qualifies via a rendered chain from the source with no inh edge,
+       >=1 intermediate node, and all intermediates in one language (the
+       class, taken from its shortest qualifying chain). Greens without a
+       qualifying chain never compete — inh chains (vivo(la)->via(ro)) and
+       language-mingled chains (charta(la)->carte(fro)->Karte(de)->
+       landcartă(ro)) are natural vocabulary, not neologism crowding.
+       Within a class the shallowest green (closure depth) wins; exact
+       ties keep one survivor (lowest line_no) — except same-word
+       duplicates (POS/etymology-number entries) and greens reaching the
+       source through the identical intermediate chain, which all stay.
+       Cross-class greens never compete (biotic(ro)'s French chain does
+       not prune oxibiotic(ro)'s English chain; within the English class
+       oxibiotic/prebiotic tie at d3 and exactly one survives). See
+       _prune_neologism_crowding.
     3. Transitive reduction on the final graph.
     4. Foreign-leaf pruning (user decision, Dec 26): no leaf node
        (out-degree 0) remains whose lang_code is not one of the interested
@@ -570,6 +642,13 @@ def prepare_render(nodes, edges, trigger_line_no, edge_rels=None,
     if edge_rels:
         alive, living = _prune_same_lang_derivatives(
             byid, alive, living, trigger_line_no, edge_rels, edges)
+
+    # 2.7 neologism-crowding pruning (user decision, Dec 26) — gated on
+    # the closure data fetch_graph collects (backward compatible).
+    if closure_same_lang is not None and closure_depths is not None:
+        alive, living = _prune_neologism_crowding(
+            byid, alive, living, trigger_line_no, edge_rels or {},
+            closure_same_lang, closure_depths)
 
     nodes_out = [n for n in nodes if n["line_no"] in alive]
     edges_out = living
@@ -739,6 +818,175 @@ def _prune_same_lang_derivatives(byid, alive, living, trigger_line_no,
     return kept, edges
 
 
+def _prune_neologism_crowding(byid, alive, living, trigger_line_no,
+                              edge_rels, closure_same_lang, closure_depths):
+    """Neologism-crowding pruning (prepare_render step 2.7, user decision
+    Dec 26). Semantics agreed with the user on the live viață/cântar/
+    carte/life graphs (investigation scripts in attic/, simulate_final3.py
+    being the reference):
+
+    - Firing node: an alive node (never the trigger) whose lang_code is in
+      NEOLOGISM_PRONE_LANGS and which has NO alive same-language
+      descendant in closure_same_lang. A flagged node WITH same-language
+      descendants is a productive classical root — skip it, preserve all
+      branches (grc βίος skipped because βιωτικός/βιογραφία/κοινόβιος are
+      rendered, so aerobic/biografie/cenobit stay).
+    - Members: the source's alive green (role=descendant) descendants per
+      target language, with their closure depth from the source. Groups
+      smaller than 2 never prune.
+    - Qualifying chain: a path in the LIVING graph from the source to the
+      green using no inh edge and no form_of-only pair, with >=1
+      intermediate node whose lang_codes are all one language — that
+      language is the green's chain class (taken from its shortest
+      qualifying chain; hop ties break by the intermediate line_no tuple,
+      deterministic). Greens without a qualifying chain do not compete:
+      inh chains (vivo(la)->via(ro)) and language-mingled chains
+      (charta(la)->carte(fro)->Karte(de)->landcartă(ro)) are preserved.
+      Path search is capped (MAX_CHAIN_PATHS); on cap the green simply
+      does not participate (conservative — keeps words).
+    - Competition is per (source, target language, class): the shallowest
+      member (closure depth, then lowest line_no) is the keeper. Strictly
+      deeper members are pruned. Exact ties are pruned only across
+      different words reaching the source through different intermediate
+      chains — same-word duplicates (POS/etymology-number entries, e.g.
+      fr éclipse noun/verb) and identical-chain ties (ro cartă/cărturar
+      both hanging directly off la charta) all stay. Cross-class greens
+      never compete (biotic's French chain does not prune oxibiotic's
+      English chain; inside the English class oxibiotic/prebiotic tie at
+      d3 from grc βιωτικός and exactly one survives).
+    - Pruning is the union over firing sources; afterwards the undirected
+      connectivity prune from the trigger re-runs (dropping a green can
+      strand its grey chain).
+
+    Returns (alive, edges)."""
+    MAX_CHAIN_PATHS = 2000
+
+    # living adjacency for chain analysis; form_of-only pairs excluded
+    # (identity links are not etymology steps); pair relation sets feed
+    # the inh check.
+    adj = {}
+    for s, t in living:
+        if s not in alive or t not in alive:
+            continue
+        rels = set(edge_rels.get((s, t), ())) - {"form_of"}
+        if not rels:
+            continue
+        adj.setdefault(s, []).append((t, rels))
+    for s in adj:
+        adj[s].sort(key=lambda vr: vr[0])
+
+    def is_inh(rels):
+        return any(r == "inh" or r.startswith("inh<") for r in rels)
+
+    def best_chain(X, G):
+        """Shortest qualifying chain X->G as (hops, inter_tuple, class),
+        or None. BFS level by level over non-inh edges; among min-hop
+        qualifying chains the smallest intermediate line_no tuple wins."""
+        best = None
+        explored = 0
+        frontier = [(X, (X,))]
+        while frontier:
+            hops = len(frontier[0][1]) - 1
+            if best is not None and hops > best[0]:
+                break
+            nxt = []
+            for u, path in frontier:
+                if u == G:
+                    inters = path[1:-1]
+                    if inters:
+                        langs = {byid[i]["lang_code"] or "" for i in inters}
+                        if len(langs) == 1:
+                            cand = (hops, inters, next(iter(langs)))
+                            if best is None or cand[1] < best[1]:
+                                best = cand
+                    explored += 1
+                    continue
+                for v, rels in adj.get(u, ()):
+                    if v in path or is_inh(rels):
+                        continue
+                    nxt.append((v, path + (v,)))
+                    explored += 1
+                    if explored >= MAX_CHAIN_PATHS:
+                        return best
+            frontier = nxt
+        return best
+
+    # same-language descendants per node (skip check), and closure depths
+    # per source (member depths)
+    sl_desc = {}
+    for s, t in closure_same_lang:
+        sl_desc.setdefault(s, set()).add(t)
+    depth_by_src = {}
+    for (s, t), d in closure_depths.items():
+        depth_by_src.setdefault(s, {})[t] = d
+
+    green = {n for n in alive if byid[n]["role"] == "descendant"}
+    doomed = set()
+    for X in sorted(alive):
+        if X == trigger_line_no:
+            continue  # the trigger never fires (foreign-leaf precedent)
+        x = byid[X]
+        if x["lang_code"] not in NEOLOGISM_PRONE_LANGS:
+            continue
+        if any(t != X and t in alive
+               and byid[t]["lang_code"] == x["lang_code"]
+               for t in sl_desc.get(X, ())):
+            continue  # productive classical root — preserve all branches
+        by_lang = {}
+        for G, d in depth_by_src.get(X, {}).items():
+            if G in green and G != X and G in alive:
+                by_lang.setdefault(byid[G]["lang_code"], []).append((G, d))
+        for lang, members in by_lang.items():
+            if len(members) < 2:
+                continue
+            info = {}
+            for G, d in members:
+                chain = best_chain(X, G)
+                if chain is not None:
+                    info[G] = (d, chain[1], chain[2])  # depth, inters, class
+            by_class = {}
+            for G, (d, inters, L) in info.items():
+                by_class.setdefault(L, []).append((G, d, inters))
+            for L, mem in by_class.items():
+                if len(mem) < 2:
+                    continue
+                mem.sort(key=lambda gdi: (gdi[1], gdi[0]))
+                keeper = mem[0]
+                kw = (byid[keeper[0]]["word"], byid[keeper[0]]["lang_code"])
+                for g, d, inters in mem[1:]:
+                    if d > keeper[1]:
+                        doomed.add(g)  # strictly deeper in the same class
+                        continue
+                    # exact tie: prune only across different words reaching
+                    # the source through different intermediate chains
+                    if (byid[g]["word"], byid[g]["lang_code"]) == kw:
+                        continue  # same word+lang (POS/etym-no duplicates)
+                    if inters == keeper[2]:
+                        continue  # identical intermediate chain
+                    doomed.add(g)
+
+    if not doomed:
+        return alive, living
+    alive = alive - doomed
+    living = [(s, t) for s, t in living if s in alive and t in alive]
+    # connectivity re-prune (undirected) from the trigger
+    und = {}
+    for s, t in living:
+        und.setdefault(s, set()).add(t)
+        und.setdefault(t, set()).add(s)
+    seen = {trigger_line_no}
+    stack = [trigger_line_no]
+    while stack:
+        u = stack.pop()
+        for v in und.get(u, ()):
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    alive &= seen
+    living = [(s, t) for s, t in living if s in alive and t in alive]
+    return alive, living
+
+
 def _prune_foreign_leaves(nodes, edges, trigger_line_no, lang_codes):
     """Foreign-leaf pruning (user decision, Dec 26) — prepare_render step 4.
     Drop every leaf node (out-degree 0 in the directed graph) whose lang_code
@@ -806,7 +1054,9 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
     stay bare.
     """
     nodes, edges = prepare_render(nodes, edges, trigger["line_no"],
-                                  stats.get("edge_rels"), lang_codes)
+                                  stats.get("edge_rels"), lang_codes,
+                                  stats.get("closure_same_lang"),
+                                  stats.get("closure_depths"))
     caption = (
         f'Etymology graph for "{trigger["word"]}" '
         f'({trigger["lang_name"] or trigger["lang_code"]}) — '
@@ -815,7 +1065,8 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         "target languages · grey = intermediate steps · "
         "dashed border = reconstructed form · shortcut edges omitted · "
         "same-lang derivation links trimmed · redundant derivative "
-        "detours trimmed · non-target leaves trimmed · "
+        "detours trimmed · non-target leaves trimmed · neologism "
+        "crowding trimmed · "
         "click a node to open its Wiktionary page"
     )
     lines = [
