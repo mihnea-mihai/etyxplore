@@ -1,0 +1,136 @@
+entries whose WORD contains χαρτ/χάρτ: 129
+lines merely mentioning χαρτ (templates/senses): 467
+
+=== ALL entries with word containing χαρτ (raw dump line numbers) ===
+354784	χαρτί	el	Greek	noun	
+966768	χάρτης	grc	Ancient Greek	noun	
+966769	χάρτης	el	Greek	noun	
+1378222	χαρτονόμισμα	el	Greek	noun	
+1494210	ἐπίχαρτος	grc	Ancient Greek	adj	
+2064638	χαρταετός	el	Greek	noun	
+2135317	χαρτογράφος	el	Greek	noun	
+2135319	χαρτογράφοι	el	Greek	noun	
+2257764	αλουμινόχαρτο	el	Greek	noun	
+2266493	χαρτωσιά	el	Greek	noun	
+2296830	χαρτοφύλακας	el	Greek	noun	
+2304773	χαρτοπώλης	el	Greek	noun	
+2662888	χάρτη	el	Greek	noun	
+2662895	χάρτες	el	Greek	noun	
+2662905	χαρτών	el	Greek	noun	
+2662919	χαρτιού	el	Greek	noun	
+2662920	χαρτιών	el	Greek	noun	
+2662921	χαρτιά	el	Greek	noun	
+2682188	χαρτοφυλάκιο	el	Greek	noun	
+2749066	χαρταετού	el	Greek	noun	
+2749068	χαρταετό	el	Greek	noun	
+2749071	χαρταετέ	el	Greek	noun	
+2749081	χαρταετοί	el	Greek	noun	
+2749086	χαρταετών	el	Greek	noun	
+2749089	χαρταετούς	el	Greek	noun	
+3162052	χαρτονομίσματος	el	Greek	noun	
+3162053	χαρτονομίσματα	el	Greek	noun	
+3162054	χαρτονομισμάτων	el	Greek	noun	
+3439940	λαδόχαρτο	el	Greek	noun	
+3441334	χαρτί κουζίνας	el	Greek	noun	
+3507875	αλουμινόχαρτου	el	Greek	noun	
+3507876	αλουμινόχαρτα	el	Greek	noun	
+3507877	αλουμινόχαρτων	el	Greek	noun	
+3544038	χαρτοφύλακα	el	Greek	noun	
+3544039	χαρτοφύλακες	grc	Ancient Greek	noun	
+3544040	χαρτοφύλακες	el	Greek	noun	
+3544041	χαρτοφυλάκων	grc	Ancient Greek	noun	
+3544042	χαρτοφυλάκων	el	Greek	noun	
+3544043	χαρτοφυλακίου	grc	Ancient Greek	noun	
+3544044	χαρτοφυλακίου	el	Greek	noun	
+3544045	χαρτοφυλάκια	grc	Ancient Greek	noun	
+3544046	χαρτοφυλάκια	el	Greek	noun	
+3544047	χαρτοφυλακίων	grc	Ancient Greek	noun	
+3544048	χαρτοφυλακίων	el	Greek	noun	
+3687694	λαδόχαρτου	el	Greek	noun	
+3687695	λαδόχαρτων	el	Greek	noun	
+3687696	λαδόχαρτα	el	Greek	noun	
+4058833	οδικός χάρτης	el	Greek	noun	
+4075453	χαρτουλάριος	grc	Ancient Greek	noun	
+4160315	χαρτί υγείας	el	Greek	noun	
+4160318	χαρτιά υγείας	el	Greek	noun	
+4281450	τραπουλόχαρτο	el	Greek	noun	
+4969311	οδικοί χάρτες	el	Greek	noun	
+5107823	χαρτογράφου	el	Greek	noun	
+5107824	χαρτογράφο	el	Greek	noun	
+5107825	χαρτογράφε	el	Greek	noun	
+5107826	χαρτογράφων	el	Greek	noun	
+5107827	χαρτογράφους	el	Greek	noun	
+5107828	χαρτογραφία	el	Greek	noun	
+5107829	χαρτοπώλισσα	el	Greek	noun	
+5107841	χαρτοπωλείο	el	Greek	noun	
+5111152	χαρτοπωλεῖον	el	Greek	noun	
+6041775	χαρτζιλίκι	el	Greek	noun	
+6077478	χαρτζιλικιού	el	Greek	noun	
+6077483	χαρτζιλικιών	el	Greek	noun	
+6077485	χαρτζιλίκια	el	Greek	noun	
+6241066	χαρτομαντεία	el	Greek	noun	
+6241068	χαρτομαντείας	el	Greek	noun	
+6241069	χαρτομαντειών	el	Greek	noun	
+6241070	χαρτομαντείες	el	Greek	noun	
+6241072	χαρτορίχτρα	el	Greek	noun	
+6241073	χαρτορίχτρας	el	Greek	noun	
+6241074	χαρτορίχτρες	el	Greek	noun	
+6241075	χαρτοριχτρών	el	Greek	noun	
+6241080	χαρτομάντισσα	el	Greek	noun	
+6241081	χαρτομάντισσας	el	Greek	noun	
+6241082	χαρτομαντισσών	el	Greek	noun	
+6241083	χαρτομάντισσες	el	Greek	noun	
+6241084	χαρτομάντης	el	Greek	noun	
+6241086	χαρτομάντη	el	Greek	noun	
+6241087	χαρτομάντες	el	Greek	noun	
+6241088	χαρτομαντών	el	Greek	noun	
+6286052	κωλόχαρτο	el	Greek	noun	
+6456691	χαρτί τουαλέτας	el	Greek	noun	
+6456692	χαρτιά τουαλέτας	el	Greek	noun	
+6456694	χαρτί ηλιοτροπίου	el	Greek	noun	
+6943873	χάρτης ηλιοτροπίου	el	Greek	noun	
+7077203	κωλόχαρτου	el	Greek	name	
+7077204	κωλόχαρτων	el	Greek	name	
+7077205	κωλόχαρτα	el	Greek	name	
+7864447	χαρτοθήκη	grc	Ancient Greek	noun	
+7952400	λεπτό χαρτί	el	Greek	noun	
+7961387	χαρτούμι	el	Greek	noun	
+7980065	χαρτάκι	el	Greek	noun	
+8307388	χαρτοκόπτης	el	Greek	noun	
+8307389	χαρτοκόπτη	el	Greek	noun	
+8307390	χαρτοκόπτες	el	Greek	noun	
+8307391	χαρτοκοπτών	el	Greek	noun	
+8691550	διηθητικό χαρτί	el	Greek	noun	
+8731081	χαρτομάντιλο	el	Greek	noun	
+8731199	χαρτοπετσέτα	el	Greek	noun	
+8805349	χαρτόσημο	el	Greek	noun	
+9031060	χαρτάκια	el	Greek	noun	
+9031078	χάρτου	grc	Ancient Greek	noun	
+9031079	χάρτου	el	Greek	noun	
+9031080	χάρτῃ	grc	Ancient Greek	noun	
+9031082	χαρτῶν	grc	Ancient Greek	noun	
+9066374	χαρτιά κουζίνας	el	Greek	noun	
+9066394	χαρτογραφίας	el	Greek	noun	
+9066395	χαρτογραφίες	el	Greek	noun	
+9066397	χαρτογραφιών	el	Greek	noun	
+9069990	χαρτοπετσέτες	el	Greek	noun	
+9069991	χαρτοπετσέτας	el	Greek	noun	
+9069993	χαρτοπετσετών	el	Greek	noun	
+9070002	χαρτοπωλείου	el	Greek	noun	
+9079143	χαρτοφυλάκιου	el	Greek	noun	
+9321941	ασημόχαρτο	el	Greek	noun	
+9321942	ασημόχαρτου	el	Greek	noun	
+9321943	ασημόχαρτων	el	Greek	noun	
+9321944	ασημόχαρτα	el	Greek	noun	
+9859387	χάρτινος	el	Greek	adj	
+10094862	χαρτοσακούλα	el	Greek	noun	
+10435655	αχαρτοσήμαντος	el	Greek	adj	
+10472718	αχαρτζιλίκωτος	el	Greek	adj	
+10534151	γυαλόχαρτο	el	Greek	noun	
+10545588	χάρται	grc	Ancient Greek	noun	
+10545589	χάρταις	grc	Ancient Greek	noun	
+10545590	χάρτας	grc	Ancient Greek	noun	
+10545591	χάρτην	grc	Ancient Greek	noun	
+
+=== entries with word EXACTLY χαρτί or χαρτίον (any accent variant) ===
+354784	χαρτί	el	Greek	noun	

@@ -659,3 +659,62 @@ resolve** via parents (la-lat→la, fa-cls→fa, gkm→grc, grc-koi→grc …;
 carte/hârtie (TEST_CASES) still does NOT resolve — grc has no
 χαρτί/χαρτίον entries either; that case remains data-limited (user was
 informed; doublet route explicitly dropped by user).
+
+### hârtie/χαρτί re-investigation (later session, Dec 26) — user decision: LEAVE AS-IS
+Precise blocker (verified by running extract_refs + EntryLookup.resolve
+directly, script kept at input/test_kharti.py):
+- The ONLY entry with word=χαρτί is **el:χαρτί, line 354784** (noun, gloss
+  "paper"); its own inh refs (gkm:χαρτί, grc-koi:χαρτίον) are unresolvable.
+  No grc χαρτί/χαρτίον, no gkm entries at all; grc has χάρτης (966768).
+- ro hârtie = line 1284302; its ety tree template `:bor cu:харътиꙗ<…>
+  <ety:uder<gkm:χαρτί>>` extracts BOTH refs fine (cu:харътиꙗ rel=bor,
+  gkm:χαρτί rel=uder) — extraction is NOT the problem.
+- Resolution fails both hops: no cu:харътиꙗ entry; gkm parent chain is
+  [grc] only and the χαρτί entry lives under el (not in chain).
+  resolve(gkm:χαρτί)=[] vs resolve(el:χαρτί)=[(354784,'exact')].
+- hârtie currently has 0 ancestor edges (only descendants hârtiuță etc.).
+- Also noted: cog/doublet templates extract 0 refs (bg/mk/sh/rup cognates,
+  ro:carte doublet never become edges); live edges table has 0 lang_parent
+  matches (parent-chain resolution not yet in effect — pending rebuild).
+- Options offered (add el to gkm chain / curated edge / leave as-is):
+  **user chose leave as-is.** Do not re-open without new data.
+
+### UPDATE (same day, later): raw-dump grep — NEW DATA, re-opened by user
+User saw the live Wiktionary page χαρτί showing BOTH ==Ancient Greek== and
+==Greek== sections. Grepped the raw 25 GB dump (input/raw_khart_grep.txt,
+parser input/parse_khart_grep.py):
+- 596 raw lines contain χαρτ/χάρτ/χάρτ; 129 are entries whose own word
+  contains it; **exactly ONE entry with word=χαρτί: raw line 354784,
+  lang_code=el**. NO grc χαρτί line exists anywhere in the raw dump.
+- **χαρτίον: zero entries** (DB and raw dump). It appears only as a
+  reference in 3 raw lines: 354784 (el χαρτί: `inh el grc-koi χαρτίον`),
+  966768 (grc χάρτης), 1526900 (hu hártya: `cog grc-koi χαρτίον`).
+  grc-koi parent is grc; grc has no χαρτίον → unresolvable, same class as
+  gkm:χαρτί.
+- Raw-dump line numbers align 1:1 with DB line_no (verified on ~10 entries:
+  354784, 966768/9, 1494210, 4075453, 7864447, 10545588-91 …) — nothing was
+  lost in trim/build; the grc section is simply absent from this dump.
+- Raw dump file mtime **Dec 19 23:58** (26,613,558,507 bytes, 11,121,531
+  lines). Live page is newer → grc section likely added after the dump.
+- Notable: the el χαρτί raw entry carries maintenance category
+  **"Greek entries with incorrect language header"** — the page's language
+  headers are/were misnested, which may also explain wiktextract emitting
+  only one entry.
+- en.wiktionary.org API/history: automated access BLOCKED (connector
+  refused; do not retry/mirror). User can check page history in browser.
+
+### RESOLUTION (user, same session): outdated dump — case closed for now
+User confirmed: the wiktextract data was extracted from the **enwiktionary
+dump dated 2026-10-01**, and per the page history the relevant page was
+created on **19 October** — i.e. the live page state is NEWER than our
+dump. That fully explains the missing grc χαρτί section and the absent
+χαρτίον entries. Conclusion: **outdated dump**, not a pipeline bug.
+- The carte/hârtie test case in **static/TEST_CASES.md** is now marked
+  **IGNORABLE for now (outdated dump)**, with a re-check note for after
+  the next dump refresh. (TEST_CASES.md was previously left untracked as
+  the user's file; committed now at user's "conclude" request.)
+- Evidence committed: input/test_kharti.py (extract_refs/resolve probe),
+  input/parse_khart_grep.py + input/khart_grep_summary.txt (raw-dump grep
+  results). input/raw_khart_grep.txt (4.7 MB full-line grep output) left
+  untracked — regenerable in ~25 s via grep -n -F over the raw dump.
+- Re-open this case only after a fresh dump is pulled.
