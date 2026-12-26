@@ -13,6 +13,13 @@ Runtime semantics (decided Dec 26 with the user; see .vibe/SCOPE.md):
   when v is still reachable from u through other drawn edges (A->B, B->C,
   A->C renders without A->C). Reachability between all node pairs is
   preserved; see transitive_reduction().
+- Direct-beats-detour pruning (user decision, Dec 26): when a word w1 in a
+  non-target language reaches a target language directly (w1 -bor-> w2), a
+  detour through w1's same-language af-derivative (w1 -af-> w3 in the same
+  language, then w3 -bor-> w4 into the same target language) is cut — w4 is
+  just the borrowing of a derivative of a word whose own target-language
+  borrowing is already shown. Render-time only (prepare_render step 2.5,
+  literal af/bor variant); needs the relation sets in stats["edge_rels"].
 - Reconstructions (*-prefixed words / "-pro" proto-languages) get a dashed
   border.
 - Word infobox nodes (user decision, Dec 26): HTML-like labels, three rows —
@@ -83,7 +90,10 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
               concatenated/numbered via _concat_glosses, "" when none),
               role ("trigger"|"ancestor"|"descendant"|"path")
       edges — list of (source_line_no, target_line_no), ancestor -> descendant
-      stats — dict: ancestors, descendants, path_nodes, nodes, lang_counts
+      stats — dict: ancestors, descendants, path_nodes, nodes, lang_counts,
+              edge_rels — dict (source, target) -> frozenset of relation
+              names for each edge pair (feeds prepare_render's detour
+              pruning via build_dot; absent on GraphTooLarge raises)
     Raises GraphTooLarge when the node cap would be exceeded.
     """
     cur = conn.cursor(row_factory=dict_row)
@@ -179,8 +189,10 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
 
     # 5. Direct edges inside the node set, from the same filtered graph the
     #    closure was built from (affix-hub filter, see module docstring).
+    #    The relation column feeds stats["edge_rels"] (relation set per edge
+    #    pair), consumed by prepare_render's detour pruning via build_dot.
     cur.execute(
-        """SELECT DISTINCT ed.source_line_no, ed.target_line_no
+        """SELECT DISTINCT ed.source_line_no, ed.target_line_no, ed.relation
            FROM edges ed
            JOIN entries es ON es.line_no = ed.source_line_no
            WHERE ed.source_line_no = ANY(%s)
@@ -196,7 +208,16 @@ def fetch_graph(conn, trigger_line_no, lang_codes, cap=GRAPH_NODE_CAP):
             AFFIX_ROLE_RE,
         ),
     )
-    edges = [(r["source_line_no"], r["target_line_no"]) for r in cur.fetchall()]
+    edges = []
+    seen_pairs = set()
+    edge_rels = {}
+    for r in cur.fetchall():
+        pair = (r["source_line_no"], r["target_line_no"])
+        edge_rels.setdefault(pair, set()).add(r["relation"])
+        if pair not in seen_pairs:
+            seen_pairs.add(pair)
+            edges.append(pair)
+    stats["edge_rels"] = {p: frozenset(rs) for p, rs in edge_rels.items()}
     cur.close()
     return nodes, edges, stats
 
@@ -277,7 +298,7 @@ def _gloss_lines(gloss):
 def _node_label(node):
     """HTML-like label implementing the word infobox (user decision, Dec 26):
 
-    row 1: language (code) · pos  — normal size
+    row 1: language · pos         — normal size
     row 2: word lemma             — large, bold, with the etymology number
                                      as a <SUP> superscript when present
     row 3: gloss                  — small, italic (concatenated by
@@ -296,11 +317,9 @@ def _node_label(node):
         return f'<FONT POINT-SIZE="{size}"{color}>{inner}</FONT>'
 
     rows = []
-    # row 1: language · pos (normal size)
-    if node["lang_name"] and node["lang_code"]:
-        lang = f'{node["lang_name"]} ({node["lang_code"]})'
-    else:
-        lang = node["lang_name"] or node["lang_code"] or ""
+    # row 1: language · pos (normal size); language name only, no code
+    # (user decision, Dec 26) — fall back to the code when no name exists
+    lang = node["lang_name"] or node["lang_code"] or ""
     row1 = " · ".join(p for p in (lang, node["pos"]) if p)
     if row1:
         rows.append(
@@ -330,10 +349,13 @@ def _node_label(node):
     )
 
 
-def prepare_render(nodes, edges, trigger_line_no):
-    """Render-time trimming (user decisions, Dec 26). The DB query
-    (fetch_graph) stays untouched; all trimming happens here, before DOT
-    rendering:
+def prepare_render(nodes, edges, trigger_line_no, edge_rels=None):
+    """Render-time trimming (user decisions, Dec 26). All trimming happens
+    here, before DOT rendering; fetch_graph only adds the edge-relation
+    provenance column (stats["edge_rels"]) that step 2.5 needs.
+    edge_rels (optional) maps an edge pair (source, target) to
+    its set of relation names — stats["edge_rels"] from fetch_graph; when
+    None/empty the detour step (2.5) is skipped (backward compatible).
 
     1. Same-language edges are cut except (a) edges on the trigger's upward
        chain (both endpoints ancestors/trigger — "you need it to go up"),
@@ -348,6 +370,21 @@ def prepare_render(nodes, edges, trigger_line_no):
        survives via fr biologique, but agrobiologic, whose only parent is
        green, is removed). Everything below the first green node goes, then
        anything disconnected from the trigger (undirected) is pruned.
+    2.5 Direct-beats-detour pruning (user decision, Dec 26; needs
+       edge_rels): on the living graph, a triangle
+           w1(l1) -af-> w3(l1)   same-language step, relation 'af'
+           w1(l1) -bor-> w2(l2)  direct edge into target language l2
+           w3(l1) -bor-> w4(l2)  detour edge into the same l2
+       (w1, w3 ancestor/path — never green, never the trigger; w4 a green
+       descendant; w2 a green descendant or the trigger in w4's language,
+       w2 != w4; both bor edges cross-language) means w4 is just the
+       borrowing of an l1-internal derivative of a word whose own l2
+       borrowing is already shown — cut the detour edge w3->w4, and cut
+       w1->w3 too when w3 dangles without them (iterated to a fixpoint, so
+       chained detours lose their intermediate grey nodes; w3's non-detour
+       children keep their route). Then re-run the connectivity prune.
+       Literal af/bor variant: a same-lang step with another relation
+       (e.g. 'blend', as in allergie->allergène) does not fire.
     3. Transitive reduction on the final graph.
 
     Returns (nodes, edges) ready for build_dot.
@@ -399,23 +436,122 @@ def prepare_render(nodes, edges, trigger_line_no):
                 seen.add(v)
                 stack.append(v)
     alive &= seen
+    living = [(s, t) for s, t in kept_edges if s in alive and t in alive]
+
+    # 2.5 direct-beats-detour pruning on the living graph (needs relations)
+    if edge_rels:
+        alive, living = _prune_detours(
+            byid, alive, living, trigger_line_no, edge_rels)
 
     nodes_out = [n for n in nodes if n["line_no"] in alive]
-    edges_out = [(s, t) for s, t in kept_edges if s in alive and t in alive]
+    edges_out = living
 
     # 3. transitive reduction on the final graph
     edges_out = transitive_reduction([n["line_no"] for n in nodes_out], edges_out)
     return nodes_out, edges_out
 
 
+def _prune_detours(byid, alive, edges, trigger_line_no, edge_rels):
+    """Direct-beats-detour pruning (user decision, Dec 26), literal af/bor
+    variant — see prepare_render's docstring step 2.5. Operates on the
+    living graph (post same-lang cuts, post first-green + connectivity).
+    Returns (alive, edges) after cutting the detour edges and re-running
+    the undirected connectivity prune from the trigger."""
+    out = {}
+    for s, t in edges:
+        out.setdefault(s, set()).add(t)
+
+    def rels(s, t):
+        return edge_rels.get((s, t), frozenset())
+
+    detours = []  # (w1, w3, w4) triangles that fire
+    for w1, w3 in edges:
+        n1, n3 = byid[w1], byid[w3]
+        if n1["lang_code"] != n3["lang_code"]:
+            continue  # same-language step only
+        if "af" not in rels(w1, w3):
+            continue  # literal variant: the same-lang step must be 'af'
+        if n1["role"] not in ("ancestor", "path"):
+            continue  # w1 never green, never the trigger
+        if n3["role"] not in ("ancestor", "path"):
+            continue  # w3 never green, never the trigger
+        for w4 in out.get(w3, ()):
+            n4 = byid[w4]
+            if n4["role"] != "descendant":
+                continue  # w4 must be a green target-language node
+            if n4["lang_code"] == n3["lang_code"]:
+                continue  # w3->w4 cross-language
+            if "bor" not in rels(w3, w4):
+                continue
+            for w2 in out.get(w1, ()):
+                if w2 == w4:
+                    continue
+                n2 = byid[w2]
+                if n2["lang_code"] != n4["lang_code"]:
+                    continue  # w2 in the same target language as w4
+                if n2["role"] not in ("descendant", "trigger"):
+                    continue
+                if n1["lang_code"] == n2["lang_code"]:
+                    continue  # w1->w2 cross-language
+                if "bor" not in rels(w1, w2):
+                    continue
+                detours.append((w1, w3, w4))
+                break
+
+    if not detours:
+        return alive, edges
+
+    # Cut the detour edges w3->w4, and w1->w3 whenever w3 dangles without
+    # them — iterated to a fixpoint so chained detours (allergie->allergique
+    # ->antiallergique->antialergic) lose their intermediate grey nodes too,
+    # matching the user's "prune w1->w3 and w3->w4". w3's non-detour
+    # children keep their route: they keep deg(w3) >= 2, so w1->w3 survives.
+    cuts = set()
+    changed = True
+    while changed:
+        changed = False
+        remaining = [e for e in edges if e not in cuts]
+        deg = {}
+        for s, t in remaining:
+            deg[s] = deg.get(s, 0) + 1
+            deg[t] = deg.get(t, 0) + 1
+        for w1, w3, w4 in detours:
+            if (w3, w4) not in cuts:
+                cuts.add((w3, w4))
+                changed = True
+            if deg.get(w3, 0) <= 1 and (w1, w3) not in cuts:
+                cuts.add((w1, w3))
+                changed = True
+    edges = [e for e in edges if e not in cuts]
+
+    # re-run the undirected connectivity prune from the trigger
+    und = {}
+    for s, t in edges:
+        und.setdefault(s, set()).add(t)
+        und.setdefault(t, set()).add(s)
+    seen = {trigger_line_no}
+    stack = [trigger_line_no]
+    while stack:
+        u = stack.pop()
+        for v in und.get(u, ()):
+            if v not in seen:
+                seen.add(v)
+                stack.append(v)
+    alive &= seen
+    edges = [(s, t) for s, t in edges if s in alive and t in alive]
+    return alive, edges
+
+
 def build_dot(nodes, edges, trigger, lang_codes, stats):
     """Render the collected graph as DOT source (str, UTF-8).
 
-    Trimming (same-language cuts, first-green pruning, transitive
-    reduction) happens here via prepare_render — the query layer and the
-    route stay untouched.
+    Trimming (same-language cuts, first-green pruning, detour pruning,
+    transitive reduction) happens here via prepare_render — the route stays
+    untouched. stats["edge_rels"] (relation sets per edge pair, from
+    fetch_graph) feeds the detour step.
     """
-    nodes, edges = prepare_render(nodes, edges, trigger["line_no"])
+    nodes, edges = prepare_render(nodes, edges, trigger["line_no"],
+                                  stats.get("edge_rels"))
     caption = (
         f'Etymology graph for "{trigger["word"]}" '
         f'({trigger["lang_name"] or trigger["lang_code"]}) — '
@@ -423,13 +559,20 @@ def build_dot(nodes, edges, trigger, lang_codes, stats):
         "gold = queried word · blue = ancestors · green = descendants in "
         "target languages · grey = intermediate steps · "
         "dashed border = reconstructed form · shortcut edges omitted · "
-        "same-lang derivation links trimmed"
+        "same-lang derivation links trimmed · redundant derivative "
+        "detours trimmed"
     )
     lines = [
         "digraph etymology {",
         "    rankdir=TB;",
         '    bgcolor="#2b2b2b";',
-        '    pad="0.3";',
+        # pad="0" + margin="0" (user decision, Dec 26): Graphviz leaves the
+        # pad area unpainted AND adds a default 36pt page margin in paginated
+        # formats (PDF), both showing as white borders around the grey canvas
+        # — zeroing both lets bgcolor span the full page (verified by
+        # decompressing the PDF: bg fill rect == MediaBox)
+        '    pad="0";',
+        '    margin="0";',
         '    nodesep="0.22";',
         '    ranksep="0.45";',
         '    node [shape=box, style="filled,rounded", fontname="Helvetica", '

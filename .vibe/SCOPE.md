@@ -126,3 +126,34 @@
   - Cap stays pre-trim inside fetch_graph (user choice).
   - Pinned on viețui/ro: 240 nodes/291 edges → 139/144
     (test_graph.py::test_prepare_render_vietui).
+- **Direct-beats-detour pruning** (user decision, Dec 26, later same day) —
+  prepare_render step 2.5 (`_prune_detours`, literal af/bor variant): on the
+  living graph, a triangle w1(l1) -af-> w3(l1) [same-lang, relation 'af'],
+  w1 -bor-> w2(l2) [direct into target lang], w3 -bor-> w4(l2) [detour into
+  the same l2] means w4 is just the borrowing of an l1-internal derivative of
+  a word whose own l2 borrowing is already shown → cut w3->w4, and w1->w3
+  when w3 dangles without them (fixpoint, so chained detours lose intermediate
+  grey nodes; w3's non-detour children keep their route). w1/w3 must be
+  ancestor/path (never green/trigger), w4 a green descendant, w2 a green
+  descendant or the trigger in w4's language. Needs edge relations: fetch_graph
+  selects ed.relation into stats["edge_rels"] {(s,t): frozenset(relations)},
+  threaded via build_dot into prepare_render's optional 4th param (app.py
+  untouched; the step is skipped without rels).
+  - **Supersedes the pin above** (biologic(ro)/microbiologie(ro) surviving via
+    French chains in viețui/ro): user decision — "biologic to go away is fine —
+    we have biologie (fr) > biologie (ro) anyway which is one step closer to
+    the original French and provides enough insights for this family".
+    Accepted collateral: semantically distinct derivatives are pruned when
+    their base is shown directly (antibiotic(ro) via biotic(ro), materia(en)
+    via mater(en), microbiologie(ro) via biologie(ro)); no structural signal
+    (POS/substring/gloss) separates these from inorganic.
+  - Measured: viețui/ro 139/144 → 93/98; energie/ro 83/86 → 67/70 (inorganic,
+    interorganic, alergic, antialergic, entropic, orgasmic, orgiac, ergonomist
+    + grey parents out; organic, organicitate, bioenergie, organism, alergen
+    in — alergen survives because its same-lang step is 'blend', not 'af');
+    mother/en+fr 152 → 148 (materia(en), Matronalia(en) out); mother/fr and
+    quickly/fr unchanged.
+  - Pinned tests: test_graph.py::TestDetourPruning (9 synthetic cases),
+    test_prepare_render_energie_detours, test_prepare_render_vietui (93/98).
+  - Whole-graph upper bound (literal af/bor, distinct target-lang nodes with
+    ≥1 firing detour): ro 4,517 / en 1,250 / fr 131 / de 167 / it 151 / es 152.

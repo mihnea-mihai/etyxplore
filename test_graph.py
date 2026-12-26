@@ -148,7 +148,8 @@ class TestNodeLabel(unittest.TestCase):
         label = graph._node_label(self.node())
         self.assertTrue(label.startswith("<TABLE"))
         self.assertTrue(label.endswith("</TABLE>"))
-        i_lang = label.index("English (en) · noun")
+        i_lang = label.index("English · noun")
+        self.assertNotIn("(en)", label)  # no language code in the infobox
         i_word = label.index("<B>mother<SUP>1</SUP></B>")
         i_gloss = label.index("<I>female parent</I>")
         self.assertLess(i_lang, i_word)
@@ -213,10 +214,13 @@ class TestDotPdf(unittest.TestCase):
         self.assertIn("n1 -> n2;", dot)
         self.assertIn("target languages: en, fr", dot)
         self.assertIn('bgcolor="#2b2b2b"', dot)             # dark grey canvas
+        self.assertIn('pad="0"', dot)                       # no white borders
+        self.assertIn('margin="0"', dot)                    # no PDF page margin
         self.assertIn('edge [color="#d3d3d3"', dot)         # very light arrows
         self.assertIn("label=<<TABLE", dot)                 # HTML infobox labels
         self.assertIn("<B>mother<SUP>1</SUP></B>", dot)     # lemma + etym sup
-        self.assertIn("English (en) · noun", dot)           # row 1: lang · pos
+        self.assertIn("English · noun", dot)                # row 1: lang · pos
+        self.assertNotIn("English (en)", dot)               # no lang code
 
     def test_render_pdf(self):
         nodes, edges, trigger = synthetic_graph()
@@ -312,7 +316,8 @@ class TestDbIntegration(unittest.TestCase):
         self.assertGreaterEqual(stats["ancestors"], 1)
         self.assertGreater(stats["path_nodes"], 0,
                            "expected greyed path nodes (Latin) for fr descendants")
-        print(f"\n  mother/en (fr): {stats}")
+        show = {k: v for k, v in stats.items() if k != "edge_rels"}
+        print(f"\n  mother/en (fr): {show}")
 
     def test_mother_graph(self):
         line_no = self.find_entry("mother", "en")
@@ -376,13 +381,19 @@ class TestDbIntegration(unittest.TestCase):
         self.assertEqual(edges, [])
 
     def test_prepare_render_vietui(self):
-        """User-decided render trimming, pinned on the viețui/ro example
-        (measured Dec 26: 240 nodes/291 edges -> 139 nodes/144 edges)."""
+        """User-decided render trimming incl. direct-beats-detour pruning,
+        pinned on the viețui/ro example (measured Dec 26: 240 raw nodes/291
+        edges -> 139/144 without the detour rule -> 93 nodes/98 edges with
+        it). The detour rule supersedes the earlier pin that biologic(ro)/
+        microbiologie(ro) survive via their French chains — user decision,
+        this session: 'biologic to go away is fine — we have biologie (fr) >
+        biologie (ro) anyway, one step closer to the original French'."""
         line_no = self.find_entry("viețui", "ro")
         self.assertIsNotNone(line_no)
         nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
         trigger = next(n for n in nodes if n["role"] == "trigger")
-        n2, e2 = graph.prepare_render(nodes, edges, trigger["line_no"])
+        n2, e2 = graph.prepare_render(nodes, edges, trigger["line_no"],
+                                      stats["edge_rels"])
         byid = {n["line_no"]: n for n in nodes}
         ids2 = {n["line_no"] for n in n2}
         e2set = set(e2)
@@ -392,11 +403,17 @@ class TestDbIntegration(unittest.TestCase):
                         if n["word"] == word and n["lang_code"] == lang)
 
         self.assertEqual(len(nodes), 240)
-        self.assertEqual(len(n2), 139)
-        # dual-parentage nodes survive via their French link (grey tissue kept)
-        self.assertIn(line_of("biologic"), ids2)
-        self.assertIn(line_of("microbiologie"), ids2)
+        self.assertEqual(len(n2), 93)
+        self.assertEqual(len(e2), 98)
+        # detour-rule removals (superseded pin): the direct biologie(fr) ->
+        # biologie(ro) edge carries the family's insight
+        self.assertNotIn(line_of("biologic"), ids2)
+        self.assertNotIn(line_of("microbiologie"), ids2)
+        self.assertNotIn(line_of("antibiotic"), ids2)  # biotic(ro) shown directly
+        # non-firing detours still survive via their French link
         self.assertIn(line_of("vitalitate"), ids2)
+        self.assertIn(line_of("biologie"), ids2)
+        self.assertIn(line_of("biotic"), ids2)
         # only-green-parent nodes are removed (first green per path)
         self.assertNotIn(line_of("agrobiologic"), ids2)
         # upward chain same-lang edges kept
@@ -405,7 +422,8 @@ class TestDbIntegration(unittest.TestCase):
         # trigger's downward same-lang links kept
         self.assertIn((line_no, line_of("supraviețui")), e2set)
         self.assertIn(line_of("supraviețui"), ids2)
-        # green-sourced same-lang edge cut (biologie->biologic), node survives via fr
+        # green-sourced same-lang edge cut (biologie->biologic); biologic(ro)
+        # itself is removed by the detour rule (see above)
         self.assertNotIn((line_of("biologie"), line_of("biologic")), e2set)
         # ancestor->cloud same-lang edge cut, node pruned
         self.assertNotIn((line_of("viață"), line_of("viețișoară")), e2set)
@@ -424,6 +442,52 @@ class TestDbIntegration(unittest.TestCase):
                     seen.add(v)
                     stack.append(v)
         self.assertEqual(seen, ids2)
+
+    def test_prepare_render_energie_detours(self):
+        """Direct-beats-detour pruning (user decision, Dec 26), pinned on
+        energie/ro: measured 227 raw nodes -> 83/86 with the pre-existing
+        trimming -> 67 nodes/70 edges with the detour rule. Literal af/bor
+        variant: alergen(ro) survives because its same-lang step
+        (allergie -> allergène) is a 'blend', not an 'af'."""
+        line_no = self.find_entry("energie", "ro")
+        self.assertIsNotNone(line_no)
+        nodes, edges, stats = graph.fetch_graph(self.conn, line_no, ["ro"])
+        n_old, e_old = graph.prepare_render(nodes, edges, line_no)
+        n_new, e_new = graph.prepare_render(nodes, edges, line_no,
+                                            stats["edge_rels"])
+        self.assertEqual((len(n_old), len(e_old)), (83, 86))
+        self.assertEqual((len(n_new), len(e_new)), (67, 70))
+        w_new = {(n["word"], n["lang_code"]) for n in n_new}
+        # detour targets and their grey parents are gone
+        for w in [("inorganic", "ro"), ("inorganique", "fr"),
+                  ("interorganic", "ro"), ("interorganique", "fr"),
+                  ("alergic", "ro"), ("allergique", "fr"),
+                  ("antialergic", "ro"), ("antiallergique", "fr"),
+                  ("entropic", "ro"), ("entropique", "fr"),
+                  ("ergonomist", "ro"), ("ergonomiste", "fr"),
+                  ("orgasmic", "ro"), ("orgasmique", "fr"),
+                  ("orgiac", "ro"), ("orgiaque", "fr")]:
+            self.assertNotIn(w, w_new)
+        # direct borrowings and non-firing detours survive
+        for w in [("energie", "ro"), ("organic", "ro"), ("organicitate", "ro"),
+                  ("bioenergie", "ro"), ("organism", "ro"), ("alergen", "ro"),
+                  ("alergie", "ro"), ("entropie", "ro"), ("orgasm", "ro"),
+                  ("orgie", "ro"), ("ergonomie", "ro")]:
+            self.assertIn(w, w_new)
+        # everything still connected to the trigger (undirected)
+        adj = {}
+        for s, t in e_new:
+            adj.setdefault(s, set()).add(t)
+            adj.setdefault(t, set()).add(s)
+        seen = {line_no}
+        stack = [line_no]
+        while stack:
+            u = stack.pop()
+            for v in adj.get(u, ()):
+                if v not in seen:
+                    seen.add(v)
+                    stack.append(v)
+        self.assertEqual(seen, {n["line_no"] for n in n_new})
 
     def test_reduction_preserves_reachability(self):
         import time
@@ -498,6 +562,124 @@ class TestTransitiveReduction(unittest.TestCase):
         self.assertEqual(graph.transitive_reduction([1], []), [])
         self.assertEqual(graph.transitive_reduction([1, 2], [(1, 2)]), [(1, 2)])
         self.assertEqual(graph.transitive_reduction([], []), [])
+
+
+def detour_graph(**kw):
+    """Synthetic direct-beats-detour graph for prepare_render tests:
+    1 ancestor(ine-pro) -> 2 trigger(ro); 1 -> 3 w1(fr, path);
+    3 -bor-> 4 w2(ro, green) [the direct edge]; 3 -af-> 5 w3(fr, path);
+    5 -bor-> 6 w4(ro, green) [the detour]. Options: direct=False drops the
+    direct edge; af_rel/detour_rel override the relation names."""
+    direct = kw.get("direct", True)
+    af_rel = kw.get("af_rel", "af")
+    detour_rel = kw.get("detour_rel", "bor")
+    nodes = [
+        {"line_no": 1, "word": "*wrǵ-", "lang_code": "ine-pro", "role": "ancestor"},
+        {"line_no": 2, "word": "energie", "lang_code": "ro", "role": "trigger"},
+        {"line_no": 3, "word": "organique", "lang_code": "fr", "role": "path"},
+        {"line_no": 4, "word": "organic", "lang_code": "ro", "role": "descendant"},
+        {"line_no": 5, "word": "inorganique", "lang_code": "fr", "role": "path"},
+        {"line_no": 6, "word": "inorganic", "lang_code": "ro", "role": "descendant"},
+    ]
+    edges = [(1, 2), (1, 3), (3, 5), (5, 6)]
+    rels = {(1, 2): {"inh"}, (1, 3): {"der"}, (3, 5): {af_rel},
+            (5, 6): {detour_rel}}
+    if direct:
+        edges.append((3, 4))
+        rels[(3, 4)] = {"bor"}
+    return nodes, edges, {k: frozenset(v) for k, v in rels.items()}
+
+
+class TestDetourPruning(unittest.TestCase):
+    """Direct-beats-detour pruning (prepare_render step 2.5, literal af/bor
+    variant, user decision Dec 26) on synthetic graphs."""
+
+    def run_pr(self, nodes, edges, rels, trigger=2):
+        n2, e2 = graph.prepare_render(nodes, edges, trigger, rels)
+        return {n["line_no"] for n in n2}, set(e2)
+
+    def test_triangle_fires(self):
+        nodes, edges, rels = detour_graph()
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertEqual(ids, {1, 2, 3, 4})          # w3(5) and w4(6) gone
+        self.assertIn((3, 4), e2)                     # direct edge kept
+        self.assertNotIn((3, 5), e2)                  # w1->w3 cut (w3 dangled)
+        self.assertNotIn((5, 6), e2)                  # detour edge cut
+
+    def test_no_direct_edge_no_fire(self):
+        nodes, edges, rels = detour_graph(direct=False)
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(6, ids)                         # detour survives
+        self.assertIn((5, 6), e2)
+        self.assertIn((3, 5), e2)
+
+    def test_blend_step_spared(self):
+        # literal variant: only relation 'af' fires (allergie->allergène is
+        # a 'blend' and keeps alergen(ro) in the real energie/ro graph)
+        nodes, edges, rels = detour_graph(af_rel="blend")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(6, ids)
+        self.assertIn((5, 6), e2)
+
+    def test_detour_edge_not_bor_no_fire(self):
+        nodes, edges, rels = detour_graph(detour_rel="der")
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(6, ids)
+
+    def test_w3_other_child_keeps_w1_w3(self):
+        # w3 has a second child in another language whose triangle does not
+        # fire (no direct w1->tr edge): w1->w3 must survive for that child
+        nodes, edges, rels = detour_graph()
+        nodes.append({"line_no": 7, "word": "organik", "lang_code": "tr",
+                      "role": "descendant"})
+        edges.append((5, 7))
+        rels[(5, 7)] = frozenset({"bor"})
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertNotIn(6, ids)                      # ro detour still pruned
+        self.assertIn(7, ids)                         # tr child survives
+        self.assertIn((5, 7), e2)
+        self.assertIn((3, 5), e2)                     # w1->w3 kept (deg(w3)=2)
+
+    def test_chained_detours_fixpoint(self):
+        # 3 -af-> 5 -af-> 8 -bor-> 9: both triangles fire; the fixpoint must
+        # remove the intermediate grey nodes 5 and 8 as well
+        nodes, edges, rels = detour_graph()
+        nodes += [{"line_no": 8, "word": "antiorganique", "lang_code": "fr",
+                   "role": "path"},
+                  {"line_no": 9, "word": "antiorganic", "lang_code": "ro",
+                   "role": "descendant"}]
+        edges += [(5, 8), (8, 9)]
+        rels[(5, 8)] = frozenset({"af"})
+        rels[(8, 9)] = frozenset({"bor"})
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertEqual(ids, {1, 2, 3, 4})
+        self.assertNotIn((5, 8), e2)
+        self.assertNotIn((8, 9), e2)
+
+    def test_trigger_as_direct_word(self):
+        # the direct w1->w2 edge may point at the trigger itself
+        nodes, edges, rels = detour_graph(direct=False)
+        edges.append((3, 2))
+        rels[(3, 2)] = frozenset({"bor"})
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(2, ids)                         # trigger never pruned
+        self.assertNotIn(6, ids)                      # detour pruned via trigger
+
+    def test_w2_must_share_w4_language(self):
+        # direct edge into a different language than w4's: no fire
+        nodes, edges, rels = detour_graph()
+        nodes[5]["lang_code"] = "de"                  # w4 now German
+        ids, e2 = self.run_pr(nodes, edges, rels)
+        self.assertIn(6, ids)
+        self.assertIn((5, 6), e2)
+
+    def test_no_rels_backward_compatible(self):
+        # without edge_rels the detour step is skipped (old behavior)
+        nodes, edges, _rels = detour_graph()
+        n2, e2 = graph.prepare_render(nodes, edges, 2)
+        ids = {n["line_no"] for n in n2}
+        self.assertIn(6, ids)
+        self.assertIn((5, 6), set(e2))
 
 
 class TestRoutes(unittest.TestCase):

@@ -340,7 +340,9 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
 - **Word infobox labels** (user decisions, Dec 26): nodes use Graphviz HTML-like
   labels (`label=<<TABLE>…</TABLE>>` inside the usual filled/rounded box, so
   role colors and dashed reconstruction borders are unchanged), three rows:
-  (1) `Lang (code) · pos` normal 11pt, (2) word lemma 16pt bold with the
+  (1) `Lang · pos` normal 11pt — language NAME only, no code (user decision,
+  Dec 26; code remains only as fallback when an entry has no lang name),
+  (2) word lemma 16pt bold with the
   etymology number appended as a `<SUP>` superscript when present, (3) gloss
   9pt italic. Gloss = first gloss of each of the first 3 senses, `"; "`-joined
   and numbered `1. …; 2. …; 3. …` when several, bare when single
@@ -359,6 +361,9 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   the closure was built from — filter constants copied from `build_closure.py`
   (keep in sync; it is not importable, runs main() at module level). Note:
   `edges.role` stores `''` not NULL (2.8M rows) — filter behaves identically.
+  Since the detour-pruning decision the query also selects `ed.relation` into
+  `stats["edge_rels"]` = {(source, target): frozenset(relations)} — feeds
+  prepare_render step 2.5 via build_dot; app.py untouched.
 - **Node cap**: `GRAPH_NODE_CAP` env, default **1000** (raised from 500 on user
   decision after measuring PIE-root hubs). Over cap → 413 HTML page with
   per-language descendant counts. Measured (rendered nodes incl. path nodes):
@@ -373,30 +378,60 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   101->81 edges, mother/en+fr 538->476, mother/en+fr+de+la 636->564,
   quickly/fr 252->202 — all in ms, reachability verified equal before/after.
 - **Render-time trimming** (user decisions Dec 26): `graph.prepare_render()`,
-  called inside `build_dot` so the route and the DB query stay untouched.
+  called inside `build_dot` (route untouched; fetch_graph only adds the
+  edge-relation provenance column for step 2.5).
   (1) Same-language edges cut except: trigger's upward chain (both endpoints
   ancestors/trigger), trigger's downward links, and grey connective tissue
-  (path→path same-lang edges — kept so dual-parentage cognates like
-  biologic(ro) survive via their French chains). (2) First-green-per-path
-  node pruning: a green (target-language descendant) node survives only if
-  some path from the trigger's chain reaches it through non-green nodes
-  only; then undirected connectivity prune from the trigger. (3) Transitive
-  reduction on the final graph. Pinned on viețui/ro (test_prepare_render_vietui):
-  240 nodes/291 edges → 139/144; biologic/microbiologie(ro)/vitalitate survive
-  via French, agrobiologic (only green parent) and viețișoară (ancestor→cloud
-  link cut) removed. Cap stays pre-trim (user choice).
+  (path→path same-lang edges). (2) First-green-per-path node pruning: a green
+  (target-language descendant) node survives only if some path from the
+  trigger's chain reaches it through non-green nodes only; then undirected
+  connectivity prune from the trigger. (2.5) **Direct-beats-detour pruning**
+  (user decision, Dec 26, this session; `_prune_detours`, literal af/bor
+  variant): on the living graph, a triangle w1(l1) -af-> w3(l1) [same-lang,
+  relation 'af'], w1 -bor-> w2(l2) [direct into target lang], w3 -bor-> w4(l2)
+  [detour into the same l2] means w4 is just the borrowing of an l1-internal
+  derivative of a word whose own l2 borrowing is already shown → cut w3->w4,
+  and w1->w3 when w3 dangles without them (fixpoint, so chained detours lose
+  intermediate grey nodes; w3's non-detour children keep their route). w1/w3
+  must be ancestor/path (never green/trigger), w4 a green descendant, w2 a
+  green descendant or the trigger in w4's language; needs stats["edge_rels"].
+  **Supersedes the earlier pin** that biologic(ro)/microbiologie(ro) survive
+  via French chains — user decision this session: "biologic to go away is
+  fine — we have biologie (fr) > biologie (ro) anyway which is one step closer
+  to the original French and provides enough insights for this family".
+  Accepted collateral (no structural signal — POS/substring/gloss — separates
+  these from inorganic): semantically distinct derivatives are pruned when
+  their base is shown directly (antibiotic(ro) via biotic(ro), materia(en)
+  via mater(en), microbiologie(ro) via biologie(ro)). (3) Transitive
+  reduction on the final graph. Pinned: viețui/ro 240 raw → 139/144 without
+  the detour rule → **93/98** with it (test_prepare_render_vietui);
+  energie/ro 227 raw → 83/86 → **67/70** (test_prepare_render_energie_detours:
+  inorganic, interorganic, alergic, antialergic, entropic, orgasmic, orgiac,
+  ergonomist + grey parents removed; organic, organicitate, bioenergie,
+  organism, alergen kept — alergen survives because its same-lang step is
+  'blend', not 'af'); mother/en+fr 152 → 148. mother/fr and quickly/fr
+  unchanged. Cap stays pre-trim (user choice).
 - **PDF**: `dot -Tpdf` over stdin/stdout pipes, 120 s timeout; binary via
   `ETYGRAPH_DOT` env → PATH → common paths (here:
   `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).
+- **Full-bleed PDF background** (user decision, Dec 26): root graph gets
+  `pad="0"` + `margin="0"`. Graphviz leaves the pad area unpainted AND adds a
+  default 36pt page margin in paginated formats (PDF) — both rendered as white
+  borders around the `#2b2b2b` canvas; `pad="0"` alone is NOT enough. Verified
+  by decompressing the PDF streams (`_verify_pdf_bg.py`, untracked scratch):
+  grey bg fill rect == MediaBox exactly (before: rect at offset (36,36) inside
+  a larger page).
 - **Entry page** shows a self-contained graph permalink built from the loi cookie
   (falls back to the entry's own language).
-- **Tests**: `test_graph.py`, 56 tests — run `PYTHONIOENCODING=utf-8 python
+- **Tests**: `test_graph.py`, 66 tests — run `PYTHONIOENCODING=utf-8 python
   test_graph.py`. Covers escaping, gloss concatenation/numbering
   (`TestConcatGlosses`), gloss truncation/wrapping
   (`TestGlossLines`), infobox HTML label structure incl. etym superscript
   (`TestNodeLabel`), DOT styles, PDF magic, DB integration
   (connectivity BFS over drawn edges, role invariants, cap boundaries at
-  501/552/1072 nodes), Flask test_client routes (PDF direct, 413, 400 invalid
+  501/552/1072 nodes), detour pruning (`TestDetourPruning` synthetic
+  triangles; pinned energie/ro 67/70 and viețui/ro 93/98 integration tests),
+  Flask test_client routes (PDF direct, 413, 400 invalid
   langs, 404 missing line, decisive cookie-fallback via cap boundary, URL param
   wins over cookie, /entry regressions). Verified visually via PNG render:
   mother/fr = 80 nodes (7 ancestors, 49 fr descendants, 23 path, 8
