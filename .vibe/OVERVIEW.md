@@ -294,6 +294,9 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   box (absolute URL, natural key + line).
 - Entry details: word, language, POS/etym/status/line badges, sense glosses,
   etymology-templates table and raw JSON (all from `json`). No graph yet.
+  IRRELEVANT templates (per `etymology_template_types` registry) are filtered
+  out of the templates table in `render_entry()` (commit 8a874dc); a muted
+  note shows the hidden count. Raw JSON still shows everything.
 - Stack: Bootstrap 5.3.3 + htmx 2.0.4 via pinned jsDelivr CDN; psycopg3 dict_row,
   one connection per request. Verified via curl: disambiguation, true duplicates,
   Unicode (percent-encode test URLs — Git Bash mangles non-ASCII args to native
