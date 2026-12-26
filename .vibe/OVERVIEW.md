@@ -14,13 +14,15 @@ real Wiktionary page (`https://en.wiktionary.org/wiki/<word>#<Language>`;
 reconstructions under `Reconstruction:<Language>/<word>`), via the node URL
 attribute emitted by `graph.wiktionary_url()` in `build_dot`.
 
-## In-flight session note — biomass→bios link (uncommitted WIP)
+## Session note — biomass→bios link (RESOLVED, committed)
 
-**Do not commit `build_edges.py` / `graph.py` as orphaned work — they are this
-session's intentional WIP.** A full edges+closure rebuild was running at the
-time of writing; re-verify edge/closure row counts below after it lands.
+**Status: COMPLETE.** Edge fixes committed in `bcd5baf`; full edges+closure
+rebuild done (edges 10,101,700; closure 7,875,509 rows, `RESULT OK`). The
+render-time relabel approach in point 3 was **superseded** by the sânge
+session's live up-BFS (commit `be2bc15`): step 5 unfiltered draw kept, step 5b
+removed as redundant. End-to-end validated — see bottom of this note.
 
-Three changes, all user-approved:
+Three changes were made, all user-approved:
 
 1. **`build_edges.py` — component-role POS filter + dash variants.**
    `ROLE_POS = {"prefix": "prefix", "suffix": "suffix"}`. Refs carrying
@@ -39,24 +41,30 @@ Three changes, all user-approved:
    match_type: `tonos_fold`. `collect_pair_words()` mirrors all variant
    generation for bulk preloading (pass 1 + pass 3a).
 
-3. **`graph.py` — render-time history reproduction.** Closure TABLE stays
-   affix-filtered (user decision: no recursive closure for combining forms).
-   But `fetch_graph` step 5 now draws ALL edges between already-present nodes
-   (affix filter removed), and new step 5b
-   (`_relabel_render_ancestors`) BFS-walks upward from the trigger over those
-   unfiltered edges (excluding form_of) and relabels reached nodes as blue
-   ancestors — so prepare_render step 1 keeps same-lang chain edges like
-   bio-→biomass. No new nodes added. This makes the chain
-   *gʷeyh₃- → βίος → βιο- → bio- → biomass render even though closure never
-   traversed it.
+3. **`graph.py` — render-time history reproduction (SUPERSEDED by `be2bc15`).**
+   Closure TABLE stays affix-filtered (user decision: no recursive closure for
+   combining forms). Step 5 drew ALL edges between already-present nodes
+   (affix filter removed) — KEPT in `be2bc15`. Step 5b
+   (`_relabel_render_ancestors`) relabelled the trigger's upward chain as blue
+   ancestors — REMOVED in `be2bc15` as redundant: the sânge session's
+   `_up_bfs_ancestors` (live upward BFS over ALL edge types, form_of +
+   affix-role included) labels the upward chain directly and is a superset
+   walk. See the sânge session note below for the final render design.
 
 **Why biomass didn't link to bios (root causes):** (a) `{{prefix|en|bio|mass}}`
 resolved `bio` to the homograph NOUN `bio` not the prefix `bio-`; (b) grc
 `βιο-`'s etymon ref `βῐ́ος` (breve+tonos) never matched entry `βίος` (tonos) —
 Unicode mismatch, no edge; (c) even with correct edges, the affix-hub filter
 kept bio-→biomass and βιο-→bio- out of the traversal graph. All three
-addressed above. Validated via `attic/validate_fixes.py` and
-`attic/validate_relabel.py` (both PASS).
+addressed above. Validated via `attic/validate_fixes.py`,
+`attic/validate_relabel.py`, and `attic/test_biomass_graph.py` (all PASS).
+
+**End-to-end result (rebuilt DB + `be2bc15`):** the chain
+`*gʷeyh₃- → βίος → βιο- → bio- → biomass` now renders — bio-/βιο-/βίος appear
+as blue ancestors (via up-BFS) and all three chain edges survive
+prepare_render. Visible under the default 1000-node cap for langs =
+[]/grc/fr; langs=[en] is refused (2660 nodes — the pre-existing huge English
+`*gʷeyh₃-` descendant cloud, unrelated to these fixes). Full suite 117/117 OK.
 
 ## Current status
 
