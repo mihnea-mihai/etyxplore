@@ -1,0 +1,38 @@
+
+=== viață(ro) ['ro']: rendered=82 greens=29
+  V5 partition flag=True ninh=True: prunes 5: ['aerobic', 'biografie', 'cenobit', 'oxibiotic', 'prebiotic']
+  V5 partition flag=False ninh=True: prunes 3: ['aerobic', 'biografie', 'cenobit']
+  V5 partition flag=True ninh=False: prunes 15: ['aerobic', 'aviva', 'biografie', 'cenobit', 'neviață', 'oxibiotic', 'prebiotic', 'viețișoară', 'viețui', 'viperin', 'vital', 'vitamină', 'viuleț', 'viuț', 'viveur']
+  V2 unbeaten flag=True ninh=True: prunes 1: ['vitamină']
+  V2 unbeaten flag=False ninh=True: prunes 0: []
+  -- lowest firing ancestors (flag+ninh) --
+    biotic: [('βιωτικός', 'grc')]
+    aerobic: [('βίος', 'grc')]
+    prebiotic: [('βιωτικός', 'grc')]
+    biologie: [('βίος', 'grc')]
+    biografie: [('βίος', 'grc')]
+    abiogeneză: [('βίος', 'grc')]
+    microb: [('βίος', 'grc')]
+    cenobit: [('βίος', 'grc')]
+    oxibiotic: [('βιωτικός', 'grc')]
+
+=== cântar(ro) ['ro']: rendered=89 greens=24
+  V5 partition flag=True ninh=True: prunes 2: ['chintal', 'decenal']
+  V5 partition flag=False ninh=True: prunes 3: ['chintal', 'decenal', 'procent']
+  V5 partition flag=True ninh=False: prunes 14: ['centezimă', 'centimă', 'chenzină', 'chintal', 'cinquecento', 'decabrist', 'decan', 'decenal', 'denier', 'dinar', 'duzină', 'groș', 'noiembrie', 'procent']
+  V2 unbeaten flag=True ninh=True: prunes 2: ['chintal', 'decabrist']
+  V2 unbeaten flag=False ninh=True: prunes 2: ['chintal', 'decabrist']
+
+=== carte(ro) ['ro']: rendered=74 greens=24
+  V5 partition flag=True ninh=True: prunes 6: ['cartel', 'cartelă', 'cartografie', 'carton', 'landcartă', 'pangermanist']
+  V5 partition flag=False ninh=True: prunes 5: ['cartel', 'cartografie', 'carton', 'landcartă', 'pangermanist']
+  V5 partition flag=True ninh=False: prunes 10: ['cartel', 'cartelă', 'cartografie', 'carton', 'curtezan', 'hartă', 'horticultură', 'landcartă', 'ortolan', 'pangermanist']
+  V2 unbeaten flag=True ninh=True: prunes 3: ['coregrafie', 'ortolan', 'pangermanist']
+  V2 unbeaten flag=False ninh=True: prunes 0: []
+
+=== life(en) ['ro', 'fr']: rendered=63 greens=24
+  V5 partition flag=True ninh=True: prunes 1: ['déréliction']
+  V5 partition flag=False ninh=True: prunes 2: ['déréliction', 'life']
+  V5 partition flag=True ninh=False: prunes 1: ['déréliction']
+  V2 unbeaten flag=True ninh=True: prunes 1: ['déréliction']
+  V2 unbeaten flag=False ninh=True: prunes 1: ['déréliction']

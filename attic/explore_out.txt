@@ -1,0 +1,313 @@
+========== CANTAR around chintal's ancestors ==========
+--- subgraph from ['chintal'] (1 nodes) ---
+  8176353 chintal(ro) role=descendant
+  edges:
+  closure depths from roots:
+chintal rendered ancestors:
+  312221 quintal(fr) role=path d=1
+  2449135 قنطار(ar) role=ancestor d=2
+  3273562 centenarium(la) role=ancestor d=2
+  9216349 κεντηνάριον(grc) role=ancestor d=2
+  312223 quintal(fro) role=path d=2
+  3273561 centenarius(la) role=ancestor d=3
+  3275587 centenus(la) role=ancestor d=4
+  177475 centum(la) role=ancestor d=5
+  4801864 kəntom(itc-pro) role=ancestor d=6
+  1291403 ḱm̥tóm(ine-pro) role=ancestor d=6
+  5892386 déḱm̥t(ine-pro) role=ancestor d=7
+  1291398 déḱm̥(ine-pro) role=ancestor d=7
+--- subgraph from ['quintal', 'قنطار', 'centenarium', 'κεντηνάριον', 'quintal', 'centenarius', 'centenus', 'centum'] (24 nodes) ---
+  157319 cent(en) role=path
+  157327 cent(fr) role=path
+  157335 cent(fro) role=path
+  172922 cinquecento(it) role=path
+  172923 cinquecento(ro) role=descendant
+  177475 centum(la) role=ancestor
+  177476 centum(ro) role=descendant
+  301471 cento(it) role=path
+  312221 quintal(fr) role=path
+  312223 quintal(fro) role=path
+  1006999 centesimo(it) role=path
+  1063484 Prozent(de) role=path
+  1133862 centenar(ro) role=descendant
+  1576280 per cento(it) role=path
+  2449135 قنطار(ar) role=ancestor
+  2449136 قنطار(ota) role=ancestor
+  3273561 centenarius(la) role=ancestor
+  3273562 centenarium(la) role=ancestor
+  3275587 centenus(la) role=ancestor
+  4254913 cântar(ro) role=trigger
+  8176353 chintal(ro) role=descendant
+  8511145 καντάρι(el) role=ancestor
+  9216349 κεντηνάριον(grc) role=ancestor
+  10266845 centezimă(ro) role=descendant
+  edges:
+    καντάρι(el) -['der']-> cântar(ro)
+    quintal(fr) -['bor']-> chintal(ro)
+    قنطار(ota) -['bor']-> καντάρι(el)
+    quintal(fro) -['inh']-> quintal(fr)
+    قنطار(ar) -['der']-> quintal(fro)
+    قنطار(ar) -['bor']-> قنطار(ota)
+    κεντηνάριον(grc) -['bor', 'der']-> قنطار(ar)
+    centenarium(la) -['bor']-> κεντηνάριον(grc)
+    centenarius(la) -['form_of']-> centenarium(la)
+    centenarius(la) -['lbor']-> centenar(ro)
+    per cento(it) -['bor']-> Prozent(de)
+    centesimo(it) -['bor']-> centezimă(ro)
+    cinquecento(it) -['ubor']-> cinquecento(ro)
+    cent(en) -['bor']-> cent(fr)
+    centenus(la) -['af']-> centenarius(la)
+    cento(it) -['ety']-> per cento(it)
+    cento(it) -['af']-> cinquecento(it)
+    cento(it) -['af']-> centesimo(it)
+    cent(fro) -['bor', 'der']-> cent(en)
+    centum(la) -['af']-> centenus(la)
+    centum(la) -['inh']-> cento(it)
+    centum(la) -['inh']-> cent(fro)
+    centum(la) -['ubor']-> centum(ro)
+  closure depths from roots:
+    quintal -> chintal(ro) d=1
+    quintal -> quintal(fr) d=1
+    quintal -> chintal(ro) d=2
+    قنطار -> quintal(fr) d=1
+    قنطار -> quintal(fro) d=1
+    قنطار -> قنطار(ota) d=1
+    قنطار -> cântar(ro) d=1
+    قنطار -> καντάρι(el) d=1
+    قنطار -> chintal(ro) d=2
+    قنطار -> cântar(ro) d=1
+    قنطار -> καντάρι(el) d=1
+    centenarium -> quintal(fr) d=1
+    centenarium -> quintal(fro) d=1
+    centenarium -> قنطار(ar) d=1
+    centenarium -> قنطار(ota) d=1
+    centenarium -> καντάρι(el) d=1
+    centenarium -> κεντηνάριον(grc) d=1
+    centenarium -> chintal(ro) d=2
+    centenarium -> cântar(ro) d=2
+    κεντηνάριον -> quintal(fr) d=1
+    κεντηνάριον -> quintal(fro) d=1
+    κεντηνάριον -> قنطار(ar) d=1
+    κεντηνάριον -> قنطار(ota) d=1
+    κεντηνάριον -> cântar(ro) d=1
+    κεντηνάριον -> καντάρι(el) d=1
+    κεντηνάριον -> chintal(ro) d=2
+    quintal -> chintal(ro) d=1
+    quintal -> quintal(fr) d=1
+    quintal -> chintal(ro) d=2
+    centenarius -> centenar(ro) d=1
+    centenarius -> cântar(ro) d=1
+    centenarius -> κεντηνάριον(grc) d=1
+    centenarius -> quintal(fr) d=2
+    centenarius -> quintal(fro) d=2
+    centenarius -> قنطار(ar) d=2
+    centenarius -> قنطار(ota) d=2
+    centenarius -> καντάρι(el) d=2
+    centenarius -> chintal(ro) d=3
+    centenus -> centenarius(la) d=1
+    centenus -> centenar(ro) d=2
+    centenus -> cântar(ro) d=2
+    centenus -> κεντηνάριον(grc) d=2
+    centenus -> quintal(fr) d=3
+    centenus -> quintal(fro) d=3
+    centenus -> قنطار(ar) d=3
+    centenus -> قنطار(ota) d=3
+    centenus -> καντάρι(el) d=3
+    centenus -> chintal(ro) d=4
+    centum -> cent(en) d=1
+    centum -> cent(fro) d=1
+    centum -> centum(ro) d=1
+    centum -> cento(it) d=1
+    centum -> centenus(la) d=1
+    centum -> καντάρι(el) d=1
+    centum -> cent(fr) d=2
+    centum -> cinquecento(it) d=2
+    centum -> centesimo(it) d=2
+    centum -> per cento(it) d=2
+    centum -> centenarius(la) d=2
+    centum -> cântar(ro) d=2
+    centum -> cinquecento(ro) d=3
+    centum -> centezimă(ro) d=3
+    centum -> Prozent(de) d=3
+    centum -> centenar(ro) d=3
+    centum -> κεντηνάριον(grc) d=3
+    centum -> quintal(fr) d=4
+    centum -> quintal(fro) d=4
+    centum -> قنطار(ar) d=4
+    centum -> قنطار(ota) d=4
+    centum -> chintal(ro) d=5
+
+========== CARTE around charta / Germania ==========
+--- subgraph from ['charta'] (22 nodes) ---
+  160630 Landkarte(de) role=path
+  175880 carte(fr) role=path
+  175885 carte(fro) role=path
+  175888 carte(ro) role=trigger
+  182645 carta(it) role=path
+  256893 carton(fr) role=path
+  256894 carton(ro) role=descendant
+  278485 cartel(fr) role=path
+  278487 cartel(ro) role=descendant
+  482132 charta(la) role=ancestor
+  966433 cartone(it) role=path
+  966501 cartella(it) role=path
+  966720 cartello(it) role=path
+  966769 χάρτης(el) role=path
+  1017887 cartografie(ro) role=descendant
+  1118674 Karte(de) role=path
+  1139675 cartă(ro) role=descendant
+  1928297 hartă(ro) role=descendant
+  2194794 cartographie(fr) role=path
+  4267932 cărturar(ro) role=descendant
+  8157708 cartelă(ro) role=descendant
+  9010333 landcartă(ro) role=descendant
+  edges:
+    cartel(fr) -['bor']-> cartel(ro)
+    carton(fr) -['bor']-> carton(ro)
+    Landkarte(de) -['bor']-> landcartă(ro)
+    cartello(it) -['bor']-> cartel(fr)
+    cartella(it) -['bor']-> cartelă(ro)
+    cartone(it) -['bor']-> carton(fr)
+    Karte(de) -['af']-> Landkarte(de)
+    cartographie(fr) -['bor']-> cartografie(ro)
+    χάρτης(el) -['bor']-> hartă(ro)
+    carta(it) -['af']-> cartone(it)
+    carta(it) -['af']-> cartello(it)
+    carta(it) -['af', 'affix']-> cartella(it)
+    carte(fro) -['bor', 'der']-> Karte(de)
+    carte(fr) -['af']-> cartographie(fr)
+    charta(la) -['inh']-> carta(it)
+    charta(la) -['der']-> carte(fro)
+    charta(la) -['lbor']-> carte(fr)
+    charta(la) -['der']-> χάρτης(el)
+    charta(la) -['inh']-> carte(ro)
+    charta(la) -['der']-> cartă(ro)
+    charta(la) -['der']-> cărturar(ro)
+  closure depths from roots:
+    charta -> carte(fr) d=1
+    charta -> carte(fro) d=1
+    charta -> carte(ro) d=1
+    charta -> carta(it) d=1
+    charta -> χάρτης(el) d=1
+    charta -> Karte(de) d=1
+    charta -> cartă(ro) d=1
+    charta -> cărturar(ro) d=1
+    charta -> cartographie(fr) d=2
+    charta -> cartone(it) d=2
+    charta -> cartella(it) d=2
+    charta -> cartello(it) d=2
+    charta -> hartă(ro) d=2
+    charta -> Landkarte(de) d=2
+    charta -> cartografie(ro) d=3
+    charta -> carton(fr) d=3
+    charta -> cartelă(ro) d=3
+    charta -> cartel(fr) d=3
+    charta -> landcartă(ro) d=3
+    charta -> carton(ro) d=4
+    charta -> cartel(ro) d=4
+--- subgraph from ['Germania'] (9 nodes) ---
+  130791 germanium(fr) role=path
+  309921 Germania(la) role=path
+  326496 Germanium(de) role=path
+  2051204 germaniu(ro) role=descendant
+  2060248 germaniste(fr) role=path
+  2060249 germaniste(fr) role=path
+  2072536 germanist(ro) role=descendant
+  2384338 pangermaniste(fr) role=path
+  7925889 pangermanist(ro) role=descendant
+  edges:
+    pangermaniste(fr) -['bor']-> pangermanist(ro)
+    germanium(fr) -['bor<conj:and>']-> germaniu(ro)
+    germaniste(fr) -['af']-> pangermaniste(fr)
+    germaniste(fr) -['bor']-> germanist(ro)
+    Germanium(de) -['bor']-> germanium(fr)
+    Germania(la) -['af', 'bor']-> Germanium(de)
+    Germania(la) -['uder']-> germaniste(fr)
+    Germania(la) -['uder']-> germaniste(fr)
+  closure depths from roots:
+    Germania -> Germanium(de) d=1
+    Germania -> germaniste(fr) d=1
+    Germania -> germaniste(fr) d=1
+    Germania -> germanium(fr) d=2
+    Germania -> germaniu(ro) d=2
+    Germania -> germanist(ro) d=2
+    Germania -> pangermaniste(fr) d=2
+    Germania -> pangermanist(ro) d=3
+
+========== VIATA around bios/biotikos ==========
+--- subgraph from ['βίος'] (25 nodes) ---
+  36300 microbe(fr) role=path
+  228156 biotic(en) role=path
+  228158 biotic(ro) role=descendant
+  267645 aerobic(ro) role=descendant
+  440096 βίος(grc) role=path
+  528189 prebiotic(en) role=path
+  528191 prebiotic(ro) role=descendant
+  867259 biologie(fr) role=path
+  867262 biologie(ro) role=descendant
+  942989 biografie(ro) role=descendant
+  1255481 biographie(fr) role=path
+  1915426 abiogenèse(fr) role=path
+  2048020 abiogeneză(ro) role=descendant
+  2273515 βιογραφία(grc) role=path
+  2671778 biotique(fr) role=path
+  3183766 aérobie(fr) role=path
+  3334487 microb(ro) role=descendant
+  3948821 coenobium(la) role=path
+  4730924 aérobique(fr) role=path
+  6873893 cénobite(fr) role=path
+  7168691 oxybiotic(en) role=path
+  8167587 cenobit(ro) role=descendant
+  8484418 oxibiotic(ro) role=descendant
+  9235356 βιωτικός(grc) role=path
+  9877853 κοινόβιος(grc) role=path
+  edges:
+    cénobite(fr) -['bor']-> cenobit(ro)
+    oxybiotic(en) -['bor']-> oxibiotic(ro)
+    prebiotic(en) -['bor']-> prebiotic(ro)
+    coenobium(la) -['der']-> cénobite(fr)
+    biotique(fr) -['bor']-> biotic(ro)
+    biotic(en) -['af']-> prebiotic(en)
+    biotic(en) -['prefix']-> oxybiotic(en)
+    aérobique(fr) -['bor']-> aerobic(ro)
+    biographie(fr) -['bor']-> biografie(ro)
+    κοινόβιος(grc) -['der']-> coenobium(la)
+    βιωτικός(grc) -['der']-> biotic(en)
+    βιωτικός(grc) -['bor', 'der']-> biotique(fr)
+    aérobie(fr) -['af']-> aérobique(fr)
+    βιογραφία(grc) -['uder']-> biographie(fr)
+    abiogenèse(fr) -['bor']-> abiogeneză(ro)
+    biologie(fr) -['bor']-> biologie(ro)
+    microbe(fr) -['bor']-> microb(ro)
+    βίος(grc) -['af']-> βιωτικός(grc)
+    βίος(grc) -['af']-> κοινόβιος(grc)
+    βίος(grc) -['af']-> βιογραφία(grc)
+    βίος(grc) -['af']-> aérobie(fr)
+    βίος(grc) -['af']-> microbe(fr)
+    βίος(grc) -['der']-> biologie(fr)
+    βίος(grc) -['der']-> abiogenèse(fr)
+  closure depths from roots:
+    βίος -> microbe(fr) d=1
+    βίος -> biologie(fr) d=1
+    βίος -> abiogenèse(fr) d=1
+    βίος -> βιογραφία(grc) d=1
+    βίος -> aérobie(fr) d=1
+    βίος -> βιωτικός(grc) d=1
+    βίος -> κοινόβιος(grc) d=1
+    βίος -> microb(ro) d=2
+    βίος -> biologie(ro) d=2
+    βίος -> abiogeneză(ro) d=2
+    βίος -> biographie(fr) d=2
+    βίος -> aérobique(fr) d=2
+    βίος -> biotic(en) d=2
+    βίος -> biotique(fr) d=2
+    βίος -> coenobium(la) d=2
+    βίος -> biografie(ro) d=3
+    βίος -> aerobic(ro) d=3
+    βίος -> prebiotic(en) d=3
+    βίος -> oxybiotic(en) d=3
+    βίος -> biotic(ro) d=3
+    βίος -> cénobite(fr) d=3
+    βίος -> prebiotic(ro) d=4
+    βίος -> oxibiotic(ro) d=4
+    βίος -> cenobit(ro) d=4

@@ -1,0 +1,144 @@
+
+===== viață(ro) ['ro']: rendered=82 =====
+  -- biotic (ro, line 228158, role=descendant):
+     flagged anc βιωτικός(grc, line 9235356) depth=2 same-lang-desc rendered=[] db_count=0
+       path: βιωτικός(grc) -['bor', 'der']-> biotique(fr) -['bor']-> biotic(ro)
+     flagged anc βίος(grc, line 440096) depth=3 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> βιωτικός(grc) -['bor', 'der']-> biotique(fr) -['bor']-> biotic(ro)
+  -- oxibiotic (ro, line 8484418, role=descendant):
+     flagged anc βιωτικός(grc, line 9235356) depth=3 same-lang-desc rendered=[] db_count=0
+       path: βιωτικός(grc) -['der']-> biotic(en) -['prefix']-> oxybiotic(en) -['bor']-> oxibiotic(ro)
+     flagged anc βίος(grc, line 440096) depth=4 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> βιωτικός(grc) -['der']-> biotic(en) -['prefix']-> oxybiotic(en) -['bor']-> oxibiotic(ro)
+  -- prebiotic (ro, line 528191, role=descendant):
+     flagged anc βιωτικός(grc, line 9235356) depth=3 same-lang-desc rendered=[] db_count=0
+       path: βιωτικός(grc) -['der']-> biotic(en) -['af']-> prebiotic(en) -['bor']-> prebiotic(ro)
+     flagged anc βίος(grc, line 440096) depth=4 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> βιωτικός(grc) -['der']-> biotic(en) -['af']-> prebiotic(en) -['bor']-> prebiotic(ro)
+  -- aerobic (ro, line 267645, role=descendant):
+     flagged anc βίος(grc, line 440096) depth=3 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> aérobie(fr) -['af']-> aérobique(fr) -['bor']-> aerobic(ro)
+  -- biografie (ro, line 942989, role=descendant):
+     flagged anc βιογραφία(grc, line 2273515) depth=2 same-lang-desc rendered=[] db_count=0
+       path: βιογραφία(grc) -['uder']-> biographie(fr) -['bor']-> biografie(ro)
+     flagged anc βίος(grc, line 440096) depth=3 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> βιογραφία(grc) -['uder']-> biographie(fr) -['bor']-> biografie(ro)
+  -- cenobit (ro, line 8167587, role=descendant):
+     flagged anc coenobium(la, line 3948821) depth=2 same-lang-desc rendered=[] db_count=1
+       path: coenobium(la) -['der']-> cénobite(fr) -['bor']-> cenobit(ro)
+     flagged anc κοινόβιος(grc, line 9877853) depth=3 same-lang-desc rendered=[] db_count=0
+       path: κοινόβιος(grc) -['der']-> coenobium(la) -['der']-> cénobite(fr) -['bor']-> cenobit(ro)
+     flagged anc βίος(grc, line 440096) depth=4 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> κοινόβιος(grc) -['der']-> coenobium(la) -['der']-> cénobite(fr) -['bor']-> cenobit(ro)
+  -- biologie (ro, line 867262, role=descendant):
+     flagged anc βίος(grc, line 440096) depth=2 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['der']-> biologie(fr) -['bor']-> biologie(ro)
+  -- microb (ro, line 3334487, role=descendant):
+     flagged anc βίος(grc, line 440096) depth=2 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['af']-> microbe(fr) -['bor']-> microb(ro)
+  -- abiogeneză (ro, line 2048020, role=descendant):
+     flagged anc βίος(grc, line 440096) depth=2 same-lang-desc rendered=['βιογραφία', 'βιωτικός', 'κοινόβιος'] db_count=8
+       path: βίος(grc) -['der']-> abiogenèse(fr) -['bor']-> abiogeneză(ro)
+
+===== cântar(ro) ['ro']: rendered=89 =====
+  -- chintal (ro, line 8176353, role=descendant):
+     flagged anc centenarium(la, line 3273562) depth=2 same-lang-desc rendered=[] db_count=0
+       path: centenarium(la) -['der']-> quintal(fr) -['bor']-> chintal(ro)
+     flagged anc κεντηνάριον(grc, line 9216349) depth=2 same-lang-desc rendered=[] db_count=0
+       path: κεντηνάριον(grc) -['der']-> quintal(fr) -['bor']-> chintal(ro)
+     flagged anc centenarius(la, line 3273561) depth=3 same-lang-desc rendered=[] db_count=0
+       path: centenarius(la) -['bor']-> κεντηνάριον(grc) -['der']-> quintal(fr) -['bor']-> chintal(ro)
+     flagged anc centenus(la, line 3275587) depth=4 same-lang-desc rendered=['centenarius'] db_count=4
+       path: centenus(la) -['af']-> centenarius(la) -['bor']-> κεντηνάριον(grc) -['der']-> quintal(fr) -['bor']-> chintal(ro)
+     flagged anc centum(la, line 177475) depth=5 same-lang-desc rendered=['centenarius', 'centenus'] db_count=26
+       path: centum(la) -['af']-> centenus(la) -['af']-> centenarius(la) -['bor']-> κεντηνάριον(grc) -['der']-> quintal(fr) -['bor']-> chintal(ro)
+  -- decenal (ro, line 6956096, role=descendant):
+     flagged anc decennalis(la, line 9685755) depth=2 same-lang-desc rendered=[] db_count=0
+       path: decennalis(la) -['bor']-> décennal(fr) -['bor']-> decenal(ro)
+     flagged anc decennis(la, line 4766837) depth=3 same-lang-desc rendered=['decennalis', 'decennium'] db_count=3
+       path: decennis(la) -['suffix']-> decennalis(la) -['bor']-> décennal(fr) -['bor']-> decenal(ro)
+     flagged anc decem(la, line 114096) depth=4 same-lang-desc rendered=['December', 'November', 'decanus', 'decennalis', 'decennis', 'decennium'] db_count=45
+       path: decem(la) -['af']-> decennis(la) -['suffix']-> decennalis(la) -['bor']-> décennal(fr) -['bor']-> decenal(ro)
+  -- cinquecento (ro, line 172923, role=descendant):
+     flagged anc centum(la, line 177475) depth=3 same-lang-desc rendered=['centenarius', 'centenus'] db_count=26
+       path: centum(la) -['inh']-> cento(it) -['af']-> cinquecento(it) -['ubor']-> cinquecento(ro)
+  -- cinquecentist: NOT RENDERED
+  -- procent (ro, line 409459, role=descendant):
+     flagged anc centum(la, line 177475) depth=4 same-lang-desc rendered=['centenarius', 'centenus'] db_count=26
+       path: centum(la) -['inh']-> cento(it) -['ety']-> per cento(it) -['bor']-> Prozent(de) -['bor']-> procent(ro)
+  -- duzină (ro, line 8239467, role=descendant):
+     flagged anc duodecim(la, line 487059) depth=1 same-lang-desc rendered=[] db_count=4
+       path: duodecim(la) -['der']-> duzină(ro)
+     flagged anc decem(la, line 114096) depth=2 same-lang-desc rendered=['December', 'November', 'decanus', 'decennalis', 'decennis', 'decennium'] db_count=45
+       path: decem(la) -['af']-> duodecim(la) -['der']-> duzină(ro)
+
+===== carte(ro) ['ro']: rendered=74 =====
+  -- cartel (ro, line 278487, role=descendant):
+     flagged anc χάρτης(grc, line 966768) depth=4 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> carta(it) -['af']-> cartello(it) -['bor']-> cartel(fr) -['bor']-> cartel(ro)
+     flagged anc charta(la, line 482132) depth=4 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['inh']-> carta(it) -['af']-> cartello(it) -['bor']-> cartel(fr) -['bor']-> cartel(ro)
+  -- cartelă (ro, line 8157708, role=descendant):
+     flagged anc χάρτης(grc, line 966768) depth=3 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> carta(it) -['af', 'affix']-> cartella(it) -['bor']-> cartelă(ro)
+     flagged anc charta(la, line 482132) depth=3 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['inh']-> carta(it) -['af', 'affix']-> cartella(it) -['bor']-> cartelă(ro)
+  -- carton (ro, line 256894, role=descendant):
+     flagged anc χάρτης(grc, line 966768) depth=4 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> carta(it) -['af']-> cartone(it) -['bor']-> carton(fr) -['bor']-> carton(ro)
+     flagged anc charta(la, line 482132) depth=4 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['inh']-> carta(it) -['af']-> cartone(it) -['bor']-> carton(fr) -['bor']-> carton(ro)
+  -- cartografie (ro, line 1017887, role=descendant):
+     flagged anc χάρτης(grc, line 966768) depth=3 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> carte(fr) -['af']-> cartographie(fr) -['bor']-> cartografie(ro)
+     flagged anc charta(la, line 482132) depth=3 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['lbor']-> carte(fr) -['af']-> cartographie(fr) -['bor']-> cartografie(ro)
+  -- landcartă (ro, line 9010333, role=descendant):
+     flagged anc χάρτης(grc, line 966768) depth=3 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> Karte(de) -['af']-> Landkarte(de) -['bor']-> landcartă(ro)
+     flagged anc charta(la, line 482132) depth=3 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['der']-> Karte(de) -['af']-> Landkarte(de) -['bor']-> landcartă(ro)
+  -- pangermanist (ro, line 7925889, role=descendant):
+     flagged anc Germania(la, line 309921) depth=3 same-lang-desc rendered=[] db_count=0
+       path: Germania(la) -['uder']-> germaniste(fr) -['af']-> pangermaniste(fr) -['bor']-> pangermanist(ro)
+     flagged anc Germani(la, line 2697207) depth=4 same-lang-desc rendered=['Germania'] db_count=1
+       path: Germani(la) -['af']-> Germania(la) -['uder']-> germaniste(fr) -['af']-> pangermaniste(fr) -['bor']-> pangermanist(ro)
+     flagged anc Germanus(la, line 3408051) depth=5 same-lang-desc rendered=['Germani', 'Germania'] db_count=5
+       path: Germanus(la) -['ety']-> Germani(la) -['af']-> Germania(la) -['uder']-> germaniste(fr) -['af']-> pangermaniste(fr) -['bor']-> pangermanist(ro)
+  -- cartă (ro, line 1139675, role=descendant):
+     flagged anc charta(la, line 482132) depth=1 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['der']-> cartă(ro)
+     flagged anc χάρτης(grc, line 966768) depth=2 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> charte(fr) -['bor']-> cartă(ro)
+       path: χάρτης(grc) -['bor']-> charta(la) -['der']-> cartă(ro)
+  -- hartă (ro, line 1928297, role=descendant):
+     flagged anc χάρτης(grc, line 966768) depth=2 same-lang-desc rendered=[] db_count=1
+       path: χάρτης(grc) -['der']-> χάρτης(el) -['bor']-> hartă(ro)
+     flagged anc charta(la, line 482132) depth=2 same-lang-desc rendered=[] db_count=8
+       path: charta(la) -['der']-> χάρτης(el) -['bor']-> hartă(ro)
+  -- coregrafie (ro, line 8170054, role=descendant):
+     flagged anc χορεία(grc, line 2259915) depth=2 same-lang-desc rendered=[] db_count=0
+       path: χορεία(grc) -['af']-> chorégraphie(fr) -['bor']-> coregrafie(ro)
+     flagged anc χορός(grc, line 952145) depth=3 same-lang-desc rendered=['χορεία'] db_count=14
+       path: χορός(grc) -['af', 'affix']-> χορεία(grc) -['af']-> chorégraphie(fr) -['bor']-> coregrafie(ro)
+  -- ortolan (ro, line 916690, role=descendant):
+     flagged anc hortulanus(la, line 3167258) depth=2 same-lang-desc rendered=[] db_count=0
+       path: hortulanus(la) -['der']-> ortolan(fr) -['bor']-> ortolan(ro)
+     flagged anc hortulus(la, line 806437) depth=3 same-lang-desc rendered=['hortulanus'] db_count=1
+       path: hortulus(la) -['af']-> hortulanus(la) -['der']-> ortolan(fr) -['bor']-> ortolan(ro)
+     flagged anc hortus(la, line 476520) depth=4 same-lang-desc rendered=['cohors', 'cors', 'horticultura', 'hortulanus', 'hortulus'] db_count=10
+       path: hortus(la) -['af']-> hortulus(la) -['af']-> hortulanus(la) -['der']-> ortolan(fr) -['bor']-> ortolan(ro)
+  -- germanist (ro, line 2072536, role=descendant):
+     flagged anc Germania(la, line 309921) depth=2 same-lang-desc rendered=[] db_count=0
+       path: Germania(la) -['uder']-> germaniste(fr) -['bor']-> germanist(ro)
+     flagged anc Germani(la, line 2697207) depth=3 same-lang-desc rendered=['Germania'] db_count=1
+       path: Germani(la) -['af']-> Germania(la) -['uder']-> germaniste(fr) -['bor']-> germanist(ro)
+     flagged anc Germanus(la, line 3408051) depth=4 same-lang-desc rendered=['Germani', 'Germania'] db_count=5
+       path: Germanus(la) -['ety']-> Germani(la) -['af']-> Germania(la) -['uder']-> germaniste(fr) -['bor']-> germanist(ro)
+  -- germaniu (ro, line 2051204, role=descendant):
+     flagged anc Germania(la, line 309921) depth=2 same-lang-desc rendered=[] db_count=0
+       path: Germania(la) -['af', 'bor']-> Germanium(de) -['bor<conj:and>']-> germaniu(ro)
+     flagged anc Germani(la, line 2697207) depth=3 same-lang-desc rendered=['Germania'] db_count=1
+       path: Germani(la) -['af']-> Germania(la) -['af', 'bor']-> Germanium(de) -['bor<conj:and>']-> germaniu(ro)
+     flagged anc Germanus(la, line 3408051) depth=4 same-lang-desc rendered=['Germani', 'Germania'] db_count=5
+       path: Germanus(la) -['ety']-> Germani(la) -['af']-> Germania(la) -['af', 'bor']-> Germanium(de) -['bor<conj:and>']-> germaniu(ro)

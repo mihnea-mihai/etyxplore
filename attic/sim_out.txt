@@ -1,0 +1,57 @@
+
+############ config A cross-class, exists-clean-path, direct-OK ############
+  viata: prunes 2: ['oxibiotic', 'prebiotic']
+  cantar: prunes 2: ['dinar', 'groș']
+  carte: prunes 3: ['cartografie', 'hartă', 'pangermanist']
+  life: prunes 0: []
+
+############ config B cross-class, exists-clean, direct-excluded ############
+  viata: prunes 2: ['oxibiotic', 'prebiotic']
+  cantar: prunes 0: []
+  carte: prunes 2: ['cartografie', 'pangermanist']
+  life: prunes 0: []
+
+############ config C cross-class, ALL-paths-clean, direct-OK ############
+  viata: prunes 2: ['oxibiotic', 'prebiotic']
+  cantar: prunes 2: ['dinar', 'groș']
+  carte: prunes 3: ['cartografie', 'hartă', 'pangermanist']
+  life: prunes 0: []
+
+############ config D class-based, exists-clean, direct-OK ############
+  viata: prunes 0: []
+  cantar: prunes 0: []
+  carte: prunes 0: []
+  life: prunes 0: []
+
+############ detail: config A firing log (cantar) ############
+  SKIP novem(la) same-lang desc: ['November']
+  SKIP decem(la) same-lang desc: ['duodecim', 'November', 'December', 'denus', 'novem']
+  SKIP centum(la) same-lang desc: ['centenus', 'centenarius']
+  FIRE denarius(la) lang=ro: denar d=1 ok=True chain=(), denier d=2 ok=False chain=None, dinar d=2 ok=True chain=('grc',), groș d=2 ok=True chain=('de',)
+  FIRE centenarius(la) lang=ro: centenar d=1 ok=True chain=(), chintal d=3 ok=False chain=None
+  SKIP centenus(la) same-lang desc: ['centenarius']
+  SKIP decennis(la) same-lang desc: ['decennium', 'decennalis']
+  SKIP denus(la) same-lang desc: ['denarius']
+
+############ detail: config A firing log (carte) ############
+  FIRE chorus(la) lang=ro: cor d=1 ok=True chain=('de',), cor d=1 ok=False chain=None
+  FIRE Germania(la) lang=ro: germaniu d=2 ok=False chain=None, germanist d=2 ok=True chain=('fr',), pangermanist d=3 ok=True chain=('fr', 'fr')
+  SKIP cohors(la) same-lang desc: ['cors']
+  SKIP hortus(la) same-lang desc: ['cors', 'hortulanus', 'hortulus', 'horticultura', 'cohors']
+  FIRE charta(la) lang=ro: cartă d=1 ok=True chain=(), cărturar d=1 ok=True chain=(), hartă d=2 ok=True chain=('el',), cartografie d=3 ok=True chain=('fr', 'fr'), cartelă d=3 ok=False chain=None, landcartă d=3 ok=False chain=None, carton d=4 ok=False chain=None, cartel d=4 ok=False chain=None
+  SKIP hortulus(la) same-lang desc: ['hortulanus']
+  SKIP χορός(grc) same-lang desc: ['χορεία']
+  FIRE χάρτης(grc) lang=ro: cartă d=2 ok=True chain=('fr',), cărturar d=2 ok=True chain=('la',), hartă d=2 ok=False chain=None, cartografie d=3 ok=False chain=None, cartelă d=3 ok=False chain=None, landcartă d=3 ok=False chain=None, carton d=4 ok=False chain=None, cartel d=4 ok=False chain=None
+  FIRE cors(la) lang=ro: cort d=1 ok=True chain=(), curtezan d=4 ok=False chain=None
+  SKIP Germani(la) same-lang desc: ['Germania']
+  SKIP Germanus(la) same-lang desc: ['Germania', 'Germani']
+
+############ detail: config A firing log (viata) ############
+  SKIP vita(la) same-lang desc: ['vitalis']
+  SKIP vipera(la) same-lang desc: ['viperinus']
+  FIRE vivo(la) lang=ro: via d=1 ok=False chain=None, învia d=1 ok=False chain=None, viveur d=3 ok=False chain=None
+  SKIP vivo(la) same-lang desc: ['vivax']
+  SKIP βίος(grc) same-lang desc: ['βιωτικός', 'κοινόβιος', 'βιογραφία']
+  SKIP ζῷον(grc) same-lang desc: ['ζῴδιον']
+  FIRE vivus(la) lang=ro: vioară d=1 ok=False chain=None, înviora d=1 ok=False chain=None, viuleț d=2 ok=False chain=None, viuț d=2 ok=False chain=None, aviva d=3 ok=False chain=None, viețui d=3 ok=False chain=None, viețișoară d=3 ok=False chain=None, neviață d=3 ok=False chain=None
+  FIRE βιωτικός(grc) lang=ro: biotic d=2 ok=True chain=('fr',), prebiotic d=3 ok=True chain=('en', 'en'), oxibiotic d=3 ok=True chain=('en', 'en')
