@@ -437,6 +437,20 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
 - **PDF**: `dot -Tpdf` over stdin/stdout pipes, 120 s timeout; binary via
   `ETYGRAPH_DOT` env → PATH → common paths (here:
   `C:\Program Files\Graphviz\bin\dot.exe`, Graphviz 16.1.3; VPS: apt graphviz).
+- **PDF tab title** (user decision, Dec 26): the browser tab shows
+  `word (lang_code) [lang_codes]` — target languages comma-separated inside
+  the brackets — e.g. `mother (en) [fr, de]`. Browsers take a PDF's tab title
+  from its internal `/Title` metadata (the Content-Disposition filename has
+  NO effect on it), and graphviz emits no document metadata at all, so
+  without injection the tab fell back to the URL path (`graph`).
+  `graph.graph_title()` builds the string; `graph.set_pdf_title()` injects it
+  via **pypdf** (NEW dependency: `pip install pypdf`, also needed on the VPS;
+  re-serializes the document — content verified unchanged via identical text
+  extraction, page count and MediaBox; non-ASCII words round-trip as
+  UTF-16BE). The route degrades to the untitled PDF with a logged warning if
+  injection ever fails. Verified over real HTTP (curl + pypdf readback:
+  `mother (en) [fr]`, `mother (en) [fr, de]`) and in the suite
+  (`TestGraphTitle`, `TestSetPdfTitle`, `TestRoutes.test_graph_pdf_tab_title`).
 - **Full-bleed PDF background** (user decision, Dec 26): root graph gets
   `pad="0"` + `margin="0"`. Graphviz leaves the pad area unpainted AND adds a
   default 36pt page margin in paginated formats (PDF) — both rendered as white
@@ -446,11 +460,13 @@ GROUP BY c.target_line_no, c.target_lang ORDER BY depth;
   a larger page).
 - **Entry page** shows a self-contained graph permalink built from the loi cookie
   (falls back to the entry's own language).
-- **Tests**: `test_graph.py`, 75 tests — run `PYTHONIOENCODING=utf-8 python
+- **Tests**: `test_graph.py`, 91 tests — run `PYTHONIOENCODING=utf-8 python
   test_graph.py`. Covers escaping, gloss concatenation/numbering
   (`TestConcatGlosses`), gloss truncation/wrapping
   (`TestGlossLines`), infobox HTML label structure incl. etym superscript
-  (`TestNodeLabel`), DOT styles, PDF magic, DB integration
+  (`TestNodeLabel`), DOT styles, PDF magic, PDF tab title
+  (`TestGraphTitle` format, `TestSetPdfTitle` metadata round-trip incl.
+  Unicode + content preservation), DB integration
   (connectivity BFS over drawn edges, role invariants, cap boundaries at
   501/552/1072 nodes), detour pruning (`TestDetourPruning` synthetic
   triangles; pinned energie/ro 67/70, viețui/ro 91/95 and viață/ro 88/91
